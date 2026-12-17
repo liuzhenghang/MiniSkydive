@@ -60,7 +60,7 @@ else
   done
   swiftc "${flags[@]}" -module-name MiniSkydiveApp Sources/MiniSkydiveApp/*.swift \
     -L "$BIN" -lMiniSkydiveKit -framework ScreenCaptureKit \
-    -framework AVFoundation -framework ApplicationServices -framework AppKit \
+    -framework ApplicationServices -framework AppKit \
     -framework Carbon -framework Security -framework Metal -framework MetalKit \
     -framework QuartzCore -framework CoreText -framework NaturalLanguage -o "$BIN/MiniSkydiveApp"
 fi

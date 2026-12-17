@@ -9,12 +9,11 @@ from PIL import Image
 from starlette.testclient import TestClient
 
 from skydive_agent.actions.executor import CallbackExecutor, MacOSExecutor
-from skydive_agent.actions.parser import LineActionParser, match_instant_partial_prep, parse_action_line
+from skydive_agent.actions.parser import LineActionParser, match_instant_clear, parse_action_line
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.api.skydive_session import MEDIA_HEADER, translate_command_to_skydive
 from skydive_agent.api.server import create_app
-from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AppConfig, VADConfig
+from skydive_agent.config import AppConfig
 from skydive_agent.llm.client import LLMCallResult
 from skydive_agent.types import ActionResult, ScreenFrame
 
@@ -60,7 +59,7 @@ def test_streamed_overlay_text_preserves_apostrophes_spaces_and_literal_options(
     assert parse_action_line("label 1 2 It's ready color=#002244").args["text"] == "It's ready"
 
 
-def test_clear_without_arguments_and_instant_speech_clear():
+def test_clear_without_arguments_and_instant_clear():
     for name in ("clear", "clear_ink", "clear_overlay", "clear_draw"):
         cmd = parse_action_line(name)
         assert cmd.verb == "clear" and cmd.args == {}
@@ -68,11 +67,11 @@ def test_clear_without_arguments_and_instant_speech_clear():
         "清除画笔", "清除涂鸦", "清空画笔", "清屏画笔", "擦掉画", "清空字幕",
         "请帮我清空画笔。", "clear ink", "Clear drawing!", "clear overlay",
     ):
-        cmd = match_instant_partial_prep(text)
+        cmd = match_instant_clear(text)
         assert cmd.verb == cmd.raw == "clear" and cmd.args == {}
     for text in ("clear", "clear history", "don't clear ink", "clear ink and delete files",
                  "清空", "别清空画笔", "清空画笔并发送邮件", "打开浏览器并清空历史"):
-        assert match_instant_partial_prep(text) is None
+        assert match_instant_clear(text) is None
 
 
 def test_incomplete_or_invalid_overlay_commands_do_not_execute():
@@ -140,12 +139,12 @@ class _ScriptedLLM:
 
 
 def _runtime(tmp_path, *turns, **kwargs):
-    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg = AppConfig()
     cfg.context.runs_dir = str(tmp_path)
     cfg.agent.reflect_mode = "always"
     cfg.agent.dry_run = True
     cfg.agent.auto_capture_screen = False
-    return SkyDiveRuntime(cfg, llm=_ScriptedLLM(*turns), asr=MockASR(), **kwargs)
+    return SkyDiveRuntime(cfg, llm=_ScriptedLLM(*turns), **kwargs)
 
 
 def _jpeg():
@@ -219,28 +218,16 @@ def test_overlay_only_turn_finishes_without_reflection_or_recapture(tmp_path, fo
     frames.assert_called_once()
 
 
-@pytest.mark.parametrize("source", ["text", "voice", "partial"])
-def test_clear_skips_llm_and_capture(tmp_path, source):
+def test_clear_skips_llm_and_capture(tmp_path):
     frames = Mock()
     rt = _runtime(tmp_path, frame_provider=frames)
     rt.llm.detect_max_model_len = AsyncMock()
-    if source == "partial":
-        result = asyncio.run(rt.submit_partial_speech("清空画笔", wait=True))
-        assert result["status"] == "early_acted"
-    else:
-        result = asyncio.run(rt.submit_text("clear ink", source=source))
-        assert result["status"] == "completed"
+    result = asyncio.run(rt.submit_text("clear ink"))
+    assert result["status"] == "completed"
     rt.llm.detect_max_model_len.assert_not_awaited()
     assert not rt.llm.calls
     assert [cmd.raw for cmd in rt.executor.executed] == ["clear"]
     frames.assert_not_called()
-
-
-def test_overlay_allowed_during_partial_speech(tmp_path):
-    rt = _runtime(tmp_path, 'caption "绘制中"')
-    result = asyncio.run(rt.submit_partial_speech("给屏幕打字幕", wait=True))
-    assert result["status"] == "early_acted" and rt.llm.calls == ["fast"]
-    assert [cmd.verb for cmd in rt.executor.executed] == ["caption"]
 
 
 @pytest.mark.parametrize("scenario", ["previous_gui_action", "overlay_error", "escalate"])

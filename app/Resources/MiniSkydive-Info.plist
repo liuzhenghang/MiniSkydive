@@ -34,8 +34,6 @@
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>MiniSkydive observes your screen so it can understand your visual context and verify actions.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>MiniSkydive listens to your voice so you can speak naturally and trigger desktop actions.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>MiniSkydive uses Apple Events to launch and coordinate apps on your Mac.</string>
 	<key>NSAccessibilityUsageDescription</key>

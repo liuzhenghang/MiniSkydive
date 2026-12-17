@@ -141,9 +141,6 @@ struct FloatingCompanionView: View {
         case .connecting: return ("SYNC", MSDesign.amber, false)
         case .unreachable: return ("RETRY", MSDesign.rose, false)
         case .connected:
-            if vm.isSpeaking {
-                return ("HEARING", MSDesign.sky, false)
-            }
             let busy = vm.activeTask != nil || vm.phase == .working
             let word = vm.phaseLabel.trimmingCharacters(in: .whitespacesAndNewlines)
             if !vm.liveEnabled && !busy {
@@ -162,8 +159,8 @@ struct FloatingCompanionView: View {
             if lower.contains("action") || busy {
                 return ((word.isEmpty ? "ACTION" : word.uppercased()), MSDesign.sky, true)
             }
-            if !word.isEmpty && vm.phase == .listening {
-                return ("LISTENING", MSDesign.emerald, false)
+            if !word.isEmpty && vm.phase == .watching {
+                return ("WATCHING", MSDesign.emerald, false)
             }
             return vm.liveEnabled ? ("LIVE", MSDesign.emerald, false) : ("PAUSED", MSDesign.amber, false)
         }
@@ -176,7 +173,7 @@ struct FloatingCompanionView: View {
         let hasText = !vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return HStack(spacing: 10) {
-            // Left: Live Voice & Vision toggle pill with animated sine waveform
+            // Live screen monitoring
             Button {
                 if vm.liveEnabled {
                     vm.stopCurrentTask()
@@ -191,9 +188,9 @@ struct FloatingCompanionView: View {
                             .fill(vm.liveEnabled ? info.color.opacity(0.18) : Color.primary.opacity(0.08))
                             .frame(width: 30, height: 30)
                         if vm.liveEnabled {
-                            BarWaveform(speaking: vm.isSpeaking, level: Double(vm.micLevel), color: info.color)
+                            Image(systemName: "eye.fill").foregroundStyle(info.color)
                         } else {
-                            Image(systemName: "mic.slash.fill")
+                            Image(systemName: "eye.slash.fill")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -214,10 +211,10 @@ struct FloatingCompanionView: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help(vm.liveEnabled ? "Click to pause 24/7 voice & vision (⌃Space)" : "Click to start 24/7 voice & vision (⌃Space)")
+            .help(vm.liveEnabled ? "Click to pause 24/7 screen watch (⌃Space)" : "Click to start 24/7 screen watch (⌃Space)")
 
             // Center: Direct inline prompt input
-            TextField(info.busy ? "Ask MiniSkydive…" : "Ask MiniSkydive, or just speak…", text: $vm.draftText)
+            TextField("Ask MiniSkydive…", text: $vm.draftText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13.5, weight: .regular))
                 .foregroundStyle(.primary)
@@ -292,13 +289,13 @@ struct FloatingCompanionView: View {
                 .stroke(
                     LinearGradient(
                         colors: [
-                            (vm.isSpeaking || inputFocused ? MSDesign.sky : MSDesign.indigo).opacity(vm.isSpeaking || inputFocused ? 0.95 : 0.72),
-                            (vm.isSpeaking || inputFocused ? MSDesign.indigo : MSDesign.sky).opacity(vm.isSpeaking || inputFocused ? 0.90 : 0.60),
+                            (inputFocused ? MSDesign.sky : MSDesign.indigo).opacity(inputFocused ? 0.95 : 0.72),
+                            (inputFocused ? MSDesign.indigo : MSDesign.sky).opacity(inputFocused ? 0.90 : 0.60),
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: vm.isSpeaking || inputFocused ? 1.8 : 1.5
+                    lineWidth: inputFocused ? 1.8 : 1.5
                 )
         )
     }
@@ -337,15 +334,15 @@ struct FloatingCompanionView: View {
         .background(drawerSurface(stroke: MSDesign.amber.opacity(0.65)))
     }
 
-    // MARK: - Live Transcript / Assistant Reply Card
+    // MARK: - Assistant Reply Card
 
     private func liveResponseCard(_ b: LiveBubble) -> some View {
-        let accent = b.isTranscript ? MSDesign.sky : MSDesign.indigo
+        let accent = MSDesign.indigo
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Circle().fill(accent).frame(width: 6, height: 6)
-                Text(b.isTranscript ? "LIVE VOICE" : "MINISKYDIVE")
+                Text("MINISKYDIVE")
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(accent)
                 Spacer()
@@ -361,7 +358,7 @@ struct FloatingCompanionView: View {
 
             let content = Text(b.text)
                 .font(.system(size: 13.5, weight: .regular))
-                .foregroundStyle(b.isTranscript ? .secondary : .primary)
+                .foregroundStyle(.primary)
                 .lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -508,66 +505,6 @@ struct FloatingCompanionView: View {
                 }
             }
 
-            Divider().opacity(0.35)
-
-            HStack {
-                Text("SPEECH / ASR")
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Picker("", selection: $vm.asrMode) {
-                    Text("Built-in Local").tag("local")
-                    Text("Remote API").tag("http")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 196)
-            }
-
-            if vm.asrMode == "local" {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(MSDesign.emerald)
-                    Text("SenseVoice-Small int8 · On-device streaming (~20ms, no API key needed)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                    GridRow {
-                        Text("ASR URL").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        TextField("https://api.siliconflow.cn/v1/audio/transcriptions", text: $vm.asrEndpoint)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                    }
-                    GridRow {
-                        Text("ASR Model").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        TextField("FunAudioLLM/SenseVoiceSmall", text: $vm.asrModel)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 11.5, design: .monospaced))
-                    }
-                    GridRow {
-                        Text("ASR Key").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            SecureField(vm.hasSavedASRToken ? "Saved (paste to replace)" : "sk-... (independent ASR key)", text: $vm.asrTokenInput)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 11.5, design: .monospaced))
-                            if vm.hasSavedASRToken {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(MSDesign.emerald)
-                                Button("Clear") { vm.applyConfig(clearASRToken: true) }
-                                    .font(.system(size: 10.5))
-                                    .foregroundStyle(.secondary)
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-
             HStack {
                 Button("All Settings...") { drawer = .none; openSettings() }
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).buttonStyle(.plain)
@@ -631,7 +568,7 @@ struct FloatingCompanionView: View {
                     }
                 }
             } else if vm.tasks.isEmpty {
-                Text("No runs yet — speak or type below to get started.")
+                Text("No runs yet — type below to get started.")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             } else {
                 ForEach(vm.tasks.prefix(4)) { t in
@@ -658,7 +595,7 @@ struct FloatingCompanionView: View {
             }
 
             HStack(spacing: 12) {
-                Text("⌃Space Voice · ⌥Space Show/Hide Bar · Esc×2 Pause")
+                Text("⌃Space Watch · ⌥Space Show/Hide Bar · Esc×2 Pause")
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -688,27 +625,5 @@ struct FloatingCompanionView: View {
         let f = DateFormatter()
         f.dateFormat = "EEE"
         return f.string(from: date)
-    }
-}
-
-/// Compact 4-bar animated sine-wave + mic-boosted waveform inside the MiniSkydive Floating Bar.
-private struct BarWaveform: View {
-    let speaking: Bool
-    let level: Double
-    let color: Color
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 0.08)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 2.2) {
-                ForEach(0..<4, id: \.self) { i in
-                    let w: [Double] = [0.55, 1.0, 0.82, 0.50]
-                    let wave = 0.28 + 0.24 * abs(sin(t * (speaking ? 10.0 : 3.2) + Double(i) * 1.1))
-                    let boost = min(1.0, level * 1.7 + (speaking ? 0.42 : 0.0))
-                    let h = max(4, min(16, (wave + boost * 0.72) * w[i] * 16))
-                    Capsule().fill(color).frame(width: 2.4, height: h)
-                }
-            }
-        }
     }
 }

@@ -35,7 +35,7 @@ public enum ConnectionStatus: String, Equatable, Sendable {
 
 public enum AgentPhase: String, Equatable, Sendable {
     case idle
-    case listening
+    case watching
     case working
     case paused
     case error
@@ -43,7 +43,7 @@ public enum AgentPhase: String, Equatable, Sendable {
     public var displayTitle: String {
         switch self {
         case .idle: return "Idle"
-        case .listening: return "Listening"
+        case .watching: return "Watching"
         case .working: return "Working"
         case .paused: return "Paused"
         case .error: return "Error"
@@ -86,21 +86,15 @@ public struct TaskRecord: Identifiable, Equatable, Sendable {
 public struct LiveBubble: Equatable, Sendable {
     public let id: UUID
     public let text: String
-    public let isTranscript: Bool
-    public let isFinal: Bool
     public let usesScreenCaption: Bool
 
     public init(
         id: UUID = UUID(),
         text: String,
-        isTranscript: Bool = false,
-        isFinal: Bool = true,
         usesScreenCaption: Bool = false
     ) {
         self.id = id
         self.text = text
-        self.isTranscript = isTranscript
-        self.isFinal = isFinal
         self.usesScreenCaption = usesScreenCaption
     }
 }
@@ -236,27 +230,15 @@ public struct BackendRuntimeConfig: Equatable, Sendable {
     public var llmBaseURL: String
     public var llmModel: String
     public var llmHasToken: Bool
-    public var asrMode: String
-    public var asrEndpoint: String
-    public var asrModel: String
-    public var asrHasToken: Bool
 
     public init(
         llmBaseURL: String = "",
         llmModel: String = "",
-        llmHasToken: Bool = false,
-        asrMode: String = "local",
-        asrEndpoint: String = "https://api.siliconflow.cn/v1/audio/transcriptions",
-        asrModel: String = "FunAudioLLM/SenseVoiceSmall",
-        asrHasToken: Bool = false
+        llmHasToken: Bool = false
     ) {
         self.llmBaseURL = llmBaseURL
         self.llmModel = llmModel
         self.llmHasToken = llmHasToken
-        self.asrMode = asrMode
-        self.asrEndpoint = asrEndpoint
-        self.asrModel = asrModel
-        self.asrHasToken = asrHasToken
     }
 }
 
@@ -264,7 +246,6 @@ public struct BackendRuntimeConfig: Equatable, Sendable {
 
 public enum MediaChannel: UInt8, Sendable {
     case jpegFrame = 1
-    case pcm24kMono = 2
 }
 
 public enum MediaPacketCodec {

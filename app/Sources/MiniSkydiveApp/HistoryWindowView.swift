@@ -26,7 +26,7 @@ struct HistoryWindowView: View {
                 ContentUnavailableView(
                     "No Session History Yet",
                     systemImage: "clock.arrow.circlepath",
-                    description: Text("Speak or enter a request in the Floating Bar to see live tasks, memory recalls, bash runs, and execution notes here.")
+                    description: Text("Enter a request in the Floating Bar to see live tasks, memory recalls, bash runs, and execution notes here.")
                 )
             } else {
                 List(vm.tasks) { task in

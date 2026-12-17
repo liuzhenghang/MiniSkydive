@@ -13,7 +13,6 @@ from PIL import Image
 
 from skydive_agent.actions.bash_tool import parse_bash_directive, run_safe_bash
 from skydive_agent.agent.runtime import SkyDiveRuntime
-from skydive_agent.audio.asr import MockASR
 from skydive_agent.config import AppConfig
 from skydive_agent.context.history_store import HistoryStore, parse_recall_directive
 from skydive_agent.llm.client import LLMCallResult
@@ -60,7 +59,7 @@ def test_history_store_events_jsonl_and_time_or_index_range_recall(tmp_path: Pat
     t3 = datetime(2026, 12, 16, 8, 25, 45).timestamp()
     t4 = datetime(2026, 12, 16, 8, 28, 0).timestamp()
 
-    store.log_user_input("Open arxiv paper", source="voice", ts=t1)
+    store.log_user_input("Open arxiv paper", source="text", ts=t1)
     store.save_frame(ScreenFrame(jpeg_bytes=_jpeg((200, 40, 40)), width=320, height=180, seq=1, ts=t1), label="initial")
     store._append_line("[2026-12-16 08:25:20.100] [FAST_ACTION step=1 ttft=280.0ms]")
     store._append_line('  - [2026-12-16 08:25:20.200] open_url "https://arxiv.org/abs/2609.19969" -> OK (120.0ms)')
@@ -70,7 +69,7 @@ def test_history_store_events_jsonl_and_time_or_index_range_recall(tmp_path: Pat
     store.save_frame(ScreenFrame(jpeg_bytes=_jpeg((40, 40, 200)), width=320, height=180, seq=3, ts=t3), label="after_step_2")
 
     # Outside the 08:25:00..08:26:00 window
-    store.log_user_input("Open Calculator", source="voice", ts=t4)
+    store.log_user_input("Open Calculator", source="text", ts=t4)
     store.save_frame(ScreenFrame(jpeg_bytes=_jpeg((200, 200, 40)), width=320, height=180, seq=4, ts=t4), label="later")
 
     # Structured events.jsonl written alongside history.txt
@@ -164,7 +163,7 @@ def test_slow_model_end_to_end_recall_and_bash_preserves_kv_prefix(tmp_path: Pat
 
     store = HistoryStore(cfg.context.runs_dir, session_id="s_e2e_recall_bash")
     t_old = datetime.now().timestamp() - 120.0
-    store.log_user_input("Earlier experiment spreadsheet", source="voice", ts=t_old)
+    store.log_user_input("Earlier experiment spreadsheet", source="text", ts=t_old)
     store.save_frame(ScreenFrame(jpeg_bytes=_jpeg((120, 80, 220)), width=320, height=180, seq=90, ts=t_old), label="earlier")
     store.log_actions(
         1,
@@ -173,7 +172,7 @@ def test_slow_model_end_to_end_recall_and_bash_preserves_kv_prefix(tmp_path: Pat
     )
 
     llm = _RecallAndBashSlowLLM()
-    rt = SkyDiveRuntime(cfg, llm=llm, asr=MockASR(), history=store)
+    rt = SkyDiveRuntime(cfg, llm=llm, history=store)
     rt.update_frame(_jpeg((30, 30, 30)), 320, 180, label="current")
 
     events: list[str] = []
@@ -253,7 +252,7 @@ def test_fast_escalate_hands_project_inspection_directly_to_slow_bash(tmp_path: 
     cfg.agent.allow_slow_bash = True
 
     llm = _EscalateLLM()
-    rt = SkyDiveRuntime(cfg, llm=llm, asr=MockASR())
+    rt = SkyDiveRuntime(cfg, llm=llm)
     events: list[tuple[str, dict[str, Any]]] = []
     rt.on_event(lambda ev: events.append((ev.type, ev.data)))
 
@@ -297,11 +296,11 @@ def test_slow_task_completed_with_say_plan_still_delivers_reply_and_noop_trigger
     cfg.agent.reflect_mode = "smart"
 
     llm = _NoopThenSlowSayLLM()
-    rt = SkyDiveRuntime(cfg, llm=llm, asr=MockASR())
+    rt = SkyDiveRuntime(cfg, llm=llm)
     replies: list[str] = []
     rt.on_event(lambda ev: replies.append(ev.data["text"]) if ev.type == "assistant.reply" else None)
 
-    res = asyncio.run(rt.submit_text("What did I ask first?", source="voice", wait=True))
+    res = asyncio.run(rt.submit_text("What did I ask first?", source="text", wait=True))
     assert res["status"] == "completed"
     assert llm.slow_n == 1
     assert replies == ["Your earliest request was opening the browser."]

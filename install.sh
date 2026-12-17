@@ -37,8 +37,6 @@ if command -v uv >/dev/null 2>&1; then
     uv venv --python 3.12 "$ROOT/.venv" || uv venv "$ROOT/.venv"
   fi
   uv pip install --python "$ROOT/.venv/bin/python" -e "$ROOT"
-  # Install Silero VAD ONNX weights WITHOUT pulling 2GB PyTorch
-  uv pip install --python "$ROOT/.venv/bin/python" --no-deps silero-vad
 else
   PY_BIN="$(find_python || true)"
   if [ -z "$PY_BIN" ]; then
@@ -51,18 +49,11 @@ else
   fi
   "$ROOT/.venv/bin/python" -m pip install --upgrade pip wheel setuptools
   "$ROOT/.venv/bin/python" -m pip install -e "$ROOT"
-  # Install Silero VAD ONNX weights WITHOUT pulling 2GB PyTorch
-  "$ROOT/.venv/bin/python" -m pip install --no-deps silero-vad
 fi
 
-# 3. Verify local Silero ONNX VAD + Quartz bindings
-echo "[..] Verifying Python runtime & local Silero ONNX VAD..."
 "$ROOT/.venv/bin/python" -c "
-from skydive_agent.audio.vad import make_vad
 from skydive_agent.config import load_config
 cfg = load_config('config.toml')
-vad = make_vad(cfg.vad)
-print('[OK] Local VAD backend ready:', vad.backend_name)
 "
 
 # 4. Build native Skydive-Agent.app & register local brain path
@@ -79,6 +70,6 @@ echo "  1. Configure your API Base URL, Model, and API Token in .env.local (see 
 echo "     config.toml, POST /v1/config, or directly inside the macOS App -> API Config."
 echo "  2. Launch Skydive-Agent:"
 echo "       ./start_app.sh"
-echo "  3. First launch: grant macOS Microphone, Accessibility, and"
+echo "  3. First launch: grant macOS Accessibility, and"
 echo "     Screen Recording permissions when prompted (or in System Settings)."
 echo "============================================================"

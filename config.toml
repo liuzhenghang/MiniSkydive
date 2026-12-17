@@ -1,5 +1,5 @@
 # MiniSkydive configuration
-# Compatible with any OpenAI-style Vision LLM API and ASR endpoint.
+# Compatible with any OpenAI-style Vision LLM API.
 # Every URL, model, and API token below can be set here, via `.env.local`,
 # via `POST /v1/config`, or directly inside the macOS App UI.
 
@@ -32,28 +32,6 @@ prefill_on_rollover = true
 image_token_estimate = 900
 runs_dir = "runs"
 
-[vad]
-# Runs locally on CPU via Silero ONNX (no GPU needed); only detected speech WAV is sent to ASR
-backend = "silero"  # silero | auto | energy
-sample_rate = 16000
-frame_ms = 30
-speech_dbfs = -42.0
-silero_threshold = 0.60
-start_ms = 90
-hangover_ms = 300
-streaming_partial = true
-partial_min_ms = 300
-partial_interval_ms = 250
-
-[asr]
-# Built-in on-device SenseVoice-Small int8 (`local`, ~20ms streaming, zero API key needed)
-# Switch to `http` (or toggle in App UI) anytime to use a remote OpenAI-compatible ASR API with its own key.
-mode = "local"  # local | http | ws | auto | mock
-endpoint = "https://api.siliconflow.cn/v1/audio/transcriptions"
-model = "FunAudioLLM/SenseVoiceSmall"
-api_key_env = "SKYDIVE_ASR_TOKEN"
-language = ""
-
 [agent]
 max_steps_per_task = 36
 fast_burst_max_steps = 12
@@ -62,7 +40,7 @@ coord_space = "pixel"
 dry_run = false
 post_action_settle_ms = 180
 auto_capture_screen = true
-# Continuous visual screen-change trigger (audio + vision dual-driven)
+# Continuous visual screen-change trigger
 proactive_screen_watch = true
 watch_min_interval_s = 0.6
 watch_min_change_ratio = 0.03
@@ -72,10 +50,6 @@ active_stream_min_change_ratio = 0.012
 think_frame_interval_ms = 220
 watch_max_edge = 1280
 jpeg_quality = 60
-# Streaming partial-speech speculative early action (start safe prep before user finishes speaking)
-early_action_on_partial = true
-early_action_min_chars = 3
-early_action_max_per_utterance = 5
 # Slow-model memory interval recall & controlled bash tool
 allow_slow_bash = true
 slow_bash_timeout_s = 30.0

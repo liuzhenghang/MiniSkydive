@@ -3,8 +3,7 @@ import copy
 import json
 
 from skydive_agent.agent.runtime import SkyDiveRuntime
-from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AppConfig, ContextConfig, VADConfig
+from skydive_agent.config import AppConfig, ContextConfig
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.context.memory import SharedKVCacheMemory32K
 from skydive_agent.llm.client import LLMCallResult
@@ -53,14 +52,14 @@ class PrefixRecordingLLM:
 
 
 def test_fast_and_slow_calls_achieve_100_percent_kv_cache_prefix_match_and_persist_history(tmp_path):
-    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg = AppConfig()
     llm = PrefixRecordingLLM()
     history = HistoryStore(tmp_path, session_id="prefix-test")
 
     def frame_provider(seq: int) -> ScreenFrame:
         return ScreenFrame(jpeg_bytes=f"fake-jpeg-{seq}".encode(), width=896, height=560, seq=seq)
 
-    rt = SkyDiveRuntime(cfg, llm=llm, asr=MockASR(), history=history, frame_provider=frame_provider)
+    rt = SkyDiveRuntime(cfg, llm=llm, history=history, frame_provider=frame_provider)
     res = asyncio.run(rt.submit_text("search hello", wait=True))
 
     assert res["status"] == "completed"
@@ -166,7 +165,6 @@ def test_hysteresis_block_rollover_with_compaction_summary_and_background_prefil
 
     async def _run():
         cfg = AppConfig(
-            vad=VADConfig(backend="energy"),
             context=ContextConfig(
                 max_tokens=4096,
                 reserve_output_tokens=512,
@@ -181,7 +179,6 @@ def test_hysteresis_block_rollover_with_compaction_summary_and_background_prefil
         rt = SkyDiveRuntime(
             cfg,
             llm=llm,
-            asr=MockASR(),
             history=hist,
             frame_provider=lambda seq: ScreenFrame(jpeg_bytes=f"img-{seq}".encode(), width=896, height=560, seq=seq),
         )
@@ -236,11 +233,10 @@ def test_interrupt_during_fast_or_slow_preserves_100_percent_kv_cache_prefix(tmp
 
     async def _run():
         llm = SlowReflectInterruptLLM()
-        cfg = AppConfig(vad=VADConfig(backend="energy"))
+        cfg = AppConfig()
         rt = SkyDiveRuntime(
             cfg,
             llm=llm,
-            asr=MockASR(),
             history=HistoryStore(tmp_path, session_id="interrupt-test"),
             frame_provider=lambda seq: ScreenFrame(jpeg_bytes=f"f{seq}".encode(), width=800, height=500, seq=seq),
         )
@@ -310,11 +306,10 @@ def test_interrupt_during_fast_stream_commits_partial_actions_and_preserves_pref
 
     async def _run():
         llm = SlowFastStreamLLM()
-        cfg = AppConfig(vad=VADConfig(backend="energy"))
+        cfg = AppConfig()
         rt = SkyDiveRuntime(
             cfg,
             llm=llm,
-            asr=MockASR(),
             history=HistoryStore(tmp_path, session_id="fast-interrupt-test"),
             frame_provider=lambda seq: ScreenFrame(jpeg_bytes=f"f{seq}".encode(), width=800, height=500, seq=seq),
         )
@@ -371,12 +366,11 @@ def test_fast_closed_loop_runs_multiple_steps_before_single_slow_reflect(tmp_pat
         async def aclose(self):
             return None
 
-    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg = AppConfig()
     cfg.agent.fast_burst_max_steps = 6
     rt = SkyDiveRuntime(
         cfg,
         llm=ClosedLoopLLM(),
-        asr=MockASR(),
         history=HistoryStore(tmp_path, session_id="fast-closed-loop"),
         frame_provider=lambda seq: ScreenFrame(jpeg_bytes=f"frame-{seq}".encode(), width=896, height=582, seq=seq),
     )
@@ -433,12 +427,11 @@ def test_fast_closed_loop_runs_multiple_steps_before_single_slow_reflect(tmp_pat
         async def aclose(self):
             return None
 
-    cfg2 = AppConfig(vad=VADConfig(backend="energy"))
+    cfg2 = AppConfig()
     cfg2.agent.fast_burst_max_steps = 6
     rt2 = SkyDiveRuntime(
         cfg2,
         llm=StuckFastLLM(),
-        asr=MockASR(),
         history=HistoryStore(tmp_path, session_id="fast-escalate"),
         frame_provider=lambda seq: ScreenFrame(jpeg_bytes=f"f-{seq}".encode(), width=896, height=582, seq=seq),
     )

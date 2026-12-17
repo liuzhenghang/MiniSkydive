@@ -256,13 +256,6 @@ final class SkydiveSubtitlePlatter: NSPanel {
         return zip([text.startIndex] + starts, starts + [text.endIndex]).map { String(text[$0..<$1]) }
     }
 
-    /// Live sends cumulative snapshots. Append a suffix without restarting
-    /// the word reveal, and replace only on corrections or a rolling window.
-    func transcript(_ text: String) {
-        let incremental = !displayed.isEmpty && next == pending.count && text.hasPrefix(displayed)
-        let delta = incremental ? String(text.dropFirst(displayed.count)) : text
-        show(text: delta, interval: 0, done: false, append: incremental, ttlMs: 2500)
-    }
 
     func show(text: String, interval: Double, done: Bool, append: Bool, ttlMs: Int? = nil) {
         guard enabled else { return }

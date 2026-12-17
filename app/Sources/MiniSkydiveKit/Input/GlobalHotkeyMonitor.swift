@@ -5,7 +5,7 @@ import Foundation
 /// Clean-room global Carbon shortcut manager (`⌃Space`, `⌥Space`, `⌥D`)
 /// plus physical `Esc` / `Esc×2` safety stop detector.
 public final class GlobalHotkeyMonitor {
-    public var onToggleVoiceMute: (() -> Void)?
+    public var onToggleWatch: (() -> Void)?
     public var onToggleFloatingBar: (() -> Void)?
     public var onToggleDrawMode: (() -> Void)?
     public var onEscapePressed: ((Bool) -> Void)? // isDoubleEscape
@@ -17,7 +17,7 @@ public final class GlobalHotkeyMonitor {
 
     private static let signature: OSType = 0x4D53_4B59 // 'MSKY'
     private enum HotkeyID: UInt32 {
-        case toggleVoice = 1
+        case toggleWatch = 1
         case toggleBar = 2
         case toggleDraw = 3
     }
@@ -72,7 +72,7 @@ public final class GlobalHotkeyMonitor {
                 guard err == noErr else { return noErr }
                 DispatchQueue.main.async {
                     switch HotkeyID(rawValue: hotKeyID.id) {
-                    case .toggleVoice: monitor.onToggleVoiceMute?()
+                    case .toggleWatch: monitor.onToggleWatch?()
                     case .toggleBar: monitor.onToggleFloatingBar?()
                     case .toggleDraw: monitor.onToggleDrawMode?()
                     case .none: break
@@ -87,7 +87,7 @@ public final class GlobalHotkeyMonitor {
         )
         guard status == noErr else { return }
 
-        registerOne(id: .toggleVoice, keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey))
+        registerOne(id: .toggleWatch, keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey))
         registerOne(id: .toggleBar, keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey))
         registerOne(id: .toggleDraw, keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(optionKey))
     }

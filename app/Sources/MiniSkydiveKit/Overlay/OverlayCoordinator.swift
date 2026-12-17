@@ -225,16 +225,12 @@ public final class OverlayController {
         }
     }
 
-    public func showCaption(_ text: String, ttlMs: Int? = nil, isTranscript: Bool = false) {
+    public func showCaption(_ text: String, ttlMs: Int? = nil) {
         if canvasPanel == nil { install() }
         guard let platter = subtitlePlatter, let scr = screen else { return }
         let avoidFrame = (floatingBarWindow?.isVisible == true) ? floatingBarWindow?.frame : nil
         platter.position(in: scr.visibleFrame, avoiding: avoidFrame)
-        if isTranscript {
-            platter.transcript(text)
-        } else {
-            platter.show(text: text, interval: 0.025, done: true, append: false, ttlMs: ttlMs)
-        }
+        platter.show(text: text, interval: 0.025, done: true, append: false, ttlMs: ttlMs)
         syncToolbarVisibility()
     }
 

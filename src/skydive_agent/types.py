@@ -85,10 +85,6 @@ class ReflectionDecision(BaseModel):
 @dataclass(frozen=True)
 class EngineEvent:
     type: Literal[
-        "vad.speech_start",
-        "vad.speech_end",
-        "asr.partial",
-        "asr.final",
         "frame.captured",
         "input.accepted",
         "task.started",

@@ -4,8 +4,7 @@ import time
 
 from skydive_agent.actions.executor import CallbackExecutor
 from skydive_agent.agent.runtime import SkyDiveRuntime
-from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AppConfig, VADConfig
+from skydive_agent.config import AppConfig
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.llm.client import LLMCallResult
 from skydive_agent.types import ActionResult
@@ -46,9 +45,8 @@ def test_fast_actions_execute_while_stream_is_still_generating(tmp_path):
         return ActionResult(command=cmd, ok=True, simulated=True)
 
     rt = SkyDiveRuntime(
-        AppConfig(vad=VADConfig(backend="energy")),
+        AppConfig(),
         llm=SlowSecondLineLLM(),
-        asr=MockASR(),
         executor=CallbackExecutor(exec_cb),
         history=HistoryStore(tmp_path, session_id="stream-test"),
     )

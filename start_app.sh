@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$ROOT/.env.local" ]; then
   # Optional user-local overrides (SKYDIVE_DS_LLM_BASE_URL, SKYDIVE_DS_LLM_MODEL,
-  # SKYDIVE_DS_LLM_API_KEY, SKYDIVE_DS_ASR_ENDPOINT, REMOTE_SSH_TARGET, etc.)
+  # SKYDIVE_DS_LLM_API_KEY, REMOTE_SSH_TARGET, etc.)
   set -a
   # shellcheck disable=SC1091
   source "$ROOT/.env.local"
@@ -21,10 +21,8 @@ REMOTE_SSH_PORT="${REMOTE_SSH_PORT:-22}"
 SKIP_TUNNEL="${SKIP_TUNNEL:-0}"
 
 PORT_LLM="${PORT_LLM:-8002}"
-PORT_ASR="${PORT_ASR:-8001}"
 PORT_BRAIN="${PORT_BRAIN:-8790}"
 LLM_URL="${SKYDIVE_API_BASE_URL:-${SKYDIVE_DS_LLM_BASE_URL:-http://127.0.0.1:${PORT_LLM}/v1}}"
-ASR_URL="${SKYDIVE_ASR_URL:-${SKYDIVE_DS_ASR_ENDPOINT:-http://127.0.0.1:${PORT_ASR}/v1/audio/transcriptions}}"
 
 ensure_installed() {
   if [ ! -x "$ROOT/.venv/bin/skydive-agent" ]; then
@@ -37,27 +35,24 @@ ensure_remote_tunnel() {
   if [ "$SKIP_TUNNEL" = "1" ] || [ -z "$REMOTE_SSH_TARGET" ]; then
     return 0
   fi
-  if curl -sS --max-time 2 "http://127.0.0.1:${PORT_LLM}/v1/models" >/dev/null 2>&1 \
-     && nc -z 127.0.0.1 "${PORT_ASR}" 2>/dev/null; then
+  if curl -sS --max-time 2 "http://127.0.0.1:${PORT_LLM}/v1/models" >/dev/null 2>&1; then
     return 0
   fi
   echo "[..] Connecting SSH tunnel to ${REMOTE_SSH_TARGET} (port ${REMOTE_SSH_PORT})..."
-  echo "     Forwarding 8000 (vLLM) + 8002 (Session Image-Dedup) + ${PORT_ASR} (ASR)"
+  echo "     Forwarding 8000 (vLLM) + 8002 (Session Image-Dedup)"
   pkill -f "127.0.0.1:8000:127.0.0.1:8000" 2>/dev/null || true
   pkill -f "127.0.0.1:8002:127.0.0.1:8002" 2>/dev/null || true
-  pkill -f "127.0.0.1:${PORT_ASR}:127.0.0.1:8001" 2>/dev/null || true
 
   if ssh -fN -p "${REMOTE_SSH_PORT}" \
     -o ConnectTimeout=8 \
     -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes \
     -L "127.0.0.1:8000:127.0.0.1:8000" \
     -L "127.0.0.1:8002:127.0.0.1:8002" \
-    -L "127.0.0.1:${PORT_ASR}:127.0.0.1:8001" \
     "${REMOTE_SSH_TARGET}"; then
     sleep 0.5
   else
     echo "[WARN] Automatic SSH tunnel failed. You can open it manually in another terminal:" >&2
-    echo "       ssh -N -p ${REMOTE_SSH_PORT} -L 127.0.0.1:8000:127.0.0.1:8000 -L 127.0.0.1:8002:127.0.0.1:8002 -L 127.0.0.1:${PORT_ASR}:127.0.0.1:8001 ${REMOTE_SSH_TARGET}" >&2
+    echo "       ssh -N -p ${REMOTE_SSH_PORT} -L 127.0.0.1:8000:127.0.0.1:8000 -L 127.0.0.1:8002:127.0.0.1:8002 ${REMOTE_SSH_TARGET}" >&2
   fi
 }
 
@@ -70,18 +65,6 @@ check_services() {
   fi
   if curl -sS --max-time 2 "${llm_root}/_dedup_health" >/dev/null 2>&1; then
     echo "[OK] Session-isolated Image-Dedup Proxy active on ${llm_root}"
-  fi
-  local asr_mode="${SKYDIVE_ASR_MODE:-${SKYDIVE_DS_ASR_MODE:-local}}"
-  if [ "$asr_mode" = "local" ]; then
-    echo "[OK] Built-in local streaming ASR enabled (SenseVoice-Small int8, on-device)"
-  elif [[ "$ASR_URL" == http://127.0.0.1:* ]]; then
-    if nc -z 127.0.0.1 "${PORT_ASR}" 2>/dev/null; then
-      echo "[OK] Remote ASR endpoint reachable on ${ASR_URL}"
-    else
-      echo "[WARN] Remote ASR port 127.0.0.1:${PORT_ASR} is not listening (switch to local ASR in Settings or start remote ASR)"
-    fi
-  else
-    echo "[OK] Configured remote ASR endpoint: ${ASR_URL}"
   fi
 }
 
@@ -147,7 +130,6 @@ case "$MODE" in
     if [ "${2:-}" = "--all" ]; then
       pkill -f "127.0.0.1:8000:127.0.0.1:8000" 2>/dev/null || true
       pkill -f "127.0.0.1:8002:127.0.0.1:8002" 2>/dev/null || true
-      pkill -f "127.0.0.1:${PORT_ASR}:127.0.0.1:8001" 2>/dev/null || true
       echo "[OK] Stopped MiniSkydive.app, brain, and SSH tunnel."
     else
       echo "[OK] Stopped MiniSkydive.app and brain (run '$0 stop --all' to also close SSH tunnel)."
@@ -159,12 +141,9 @@ case "$MODE" in
     cd "$ROOT"
     "$ROOT/.venv/bin/python" -c "
 from skydive_agent.actions.executor import check_macos_permissions
-from skydive_agent.audio.vad import make_vad
 from skydive_agent.config import load_config
 cfg = load_config('$CONFIG_FILE')
 print('Config LLM:', cfg.llm.dialect, cfg.llm.model, cfg.llm.base_url)
-print('Config ASR:', cfg.asr.mode, cfg.asr.model, cfg.asr.endpoint)
-print('Local VAD:', make_vad(cfg.vad).backend_name)
 print('macOS perms:', check_macos_permissions())
 "
     ;;

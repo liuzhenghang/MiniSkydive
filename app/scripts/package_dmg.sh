@@ -33,19 +33,12 @@ DEST_APP="$DMG_ROOT/$APP_NAME"
 cp -R "$APP_DIR/build/MiniSkydive.app" "$DEST_APP"
 
 BACKEND_DIR="$DEST_APP/Contents/Resources/backend"
-mkdir -p "$BACKEND_DIR" "$BACKEND_DIR/models"
+mkdir -p "$BACKEND_DIR"
 cp "$ROOT/pyproject.toml" "$BACKEND_DIR/pyproject.toml"
 cp "$ROOT/config.toml" "$BACKEND_DIR/config.toml"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude '*.pyo' --exclude '*.egg-info' --exclude '.DS_Store' \
   "$ROOT/src" "$BACKEND_DIR/"
 
-# Bundle lightweight Silero VAD ONNX (~1.8 MB) directly so local VAD works offline out of the box
-if [ -x "$ROOT/.venv/bin/python" ]; then
-  SILERO_ONNX="$("$ROOT/.venv/bin/python" -c 'from skydive_agent.audio.vad import _locate_silero_onnx; print(_locate_silero_onnx())' 2>/dev/null || true)"
-  if [ -n "$SILERO_ONNX" ] && [ -f "$SILERO_ONNX" ]; then
-    cp "$SILERO_ONNX" "$BACKEND_DIR/models/silero_vad.onnx"
-  fi
-fi
 
 cat > "$BACKEND_DIR/setup_runtime.sh" <<'SETUP'
 #!/bin/bash
@@ -54,18 +47,13 @@ set -euo pipefail
 BACKEND_DIR="$(cd "$(dirname "$0")" && pwd)"
 SUPPORT_DIR="${1:-$HOME/Library/Application Support/Skydive-Agent}"
 VENV_DIR="$SUPPORT_DIR/venv"
-READY_STAMP="$VENV_DIR/.miniskydive_ready"
+READY_STAMP="$VENV_DIR/.miniskydive_text_ready"
 
-mkdir -p "$SUPPORT_DIR" "$SUPPORT_DIR/models"
-if [ -f "$BACKEND_DIR/models/silero_vad.onnx" ] && [ ! -f "$SUPPORT_DIR/models/silero_vad.onnx" ]; then
-  cp "$BACKEND_DIR/models/silero_vad.onnx" "$SUPPORT_DIR/models/silero_vad.onnx"
-fi
+mkdir -p "$SUPPORT_DIR"
 
 verify_venv() {
   [ -x "$VENV_DIR/bin/python" ] && "$VENV_DIR/bin/python" -c "
-import skydive_agent, sherpa_onnx, onnxruntime, Quartz
-from skydive_agent.audio.vad import _locate_silero_onnx
-assert _locate_silero_onnx().is_file()
+import skydive_agent, Quartz
 " >/dev/null 2>&1
 }
 
@@ -107,10 +95,6 @@ if command -v uv >/dev/null 2>&1; then
   uv venv --python 3.12 "$VENV_DIR" || uv venv "$VENV_DIR"
   uv pip install --python "$VENV_DIR/bin/python" "$TMP_BUILD" \
     || uv pip install --python "$VENV_DIR/bin/python" --index-url "$PYPI_FALLBACK" "$TMP_BUILD"
-  if [ ! -f "$SUPPORT_DIR/models/silero_vad.onnx" ]; then
-    uv pip install --python "$VENV_DIR/bin/python" --no-deps silero-vad \
-      || uv pip install --python "$VENV_DIR/bin/python" --index-url "$PYPI_FALLBACK" --no-deps silero-vad || true
-  fi
 else
   PY_BIN="$(find_python311 || true)"
   if [ -z "$PY_BIN" ]; then
@@ -123,10 +107,6 @@ else
     || "$VENV_DIR/bin/pip" install -i "$PYPI_FALLBACK" --upgrade pip
   "$VENV_DIR/bin/pip" install "$TMP_BUILD" \
     || "$VENV_DIR/bin/pip" install -i "$PYPI_FALLBACK" "$TMP_BUILD"
-  if [ ! -f "$SUPPORT_DIR/models/silero_vad.onnx" ]; then
-    "$VENV_DIR/bin/pip" install --no-deps silero-vad \
-      || "$VENV_DIR/bin/pip" install -i "$PYPI_FALLBACK" --no-deps silero-vad || true
-  fi
 fi
 
 if verify_venv; then
@@ -152,7 +132,7 @@ plutil -lint "$DEST_APP/Contents/Info.plist" >/dev/null
 ln -s /Applications "$DMG_ROOT/Applications"
 
 cat > "$DMG_ROOT/Quick Start.txt" <<'TXT'
-MiniSkydive — You Speak, I Act (macOS 14+)
+MiniSkydive — Text and screen control (macOS 14+)
 ===========================================
 
 1. Drag "MiniSkydive.app" into "Applications".
@@ -161,12 +141,11 @@ MiniSkydive — You Speak, I Act (macOS 14+)
 3. Grant macOS permissions when prompted:
    - Screen Recording
    - Accessibility
-   - Microphone
 4. Click the Key icon on the Floating Bar (or open Settings -> API & Model)
-   to configure your Vision Reasoning LLM API Key and ASR API Key independently.
+   to configure your Vision Reasoning LLM API Key.
 
 Shortcuts:
-  Ctrl+Space  Mute / resume 7x24 voice listening
+  Ctrl+Space  Toggle screen watch
   Opt+Space   Show / hide the floating bar
   Opt+D       Toggle on-screen Metal drawing mode
   Esc         Clear screen ink / stop current task

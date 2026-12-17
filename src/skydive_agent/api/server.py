@@ -1,7 +1,7 @@
 """Starlette HTTP + Full-Duplex WebSocket API for Skydive-Agent 7x24 runtime.
 
 Supports strict multi-session isolation so multiple concurrent testers/clients never
-share KV-cache history, screenshots, VAD state, or active tasks:
+share KV-cache history, screenshots, or active tasks:
   - Pass `X-SkyDive-Session-Id: <id>` header, `?session_id=<id>` query param, or
     `"session_id": "<id>"` in JSON POST bodies to route to an isolated session runtime.
   - Omitting `session_id` routes to the default runtime (100% backward compatible).
@@ -64,7 +64,6 @@ class SessionManager:
             rt = SkyDiveRuntime(
                 cfg,
                 llm=session_llm,
-                asr=self.base.asr,
                 executor=self.base.executor if self.base._custom_executor else None,
                 history=HistoryStore(cfg.context.runs_dir, session_id=sid),
                 frame_provider=self.base._frame_provider,
@@ -149,18 +148,10 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
 
     @asynccontextmanager
     async def lifespan(_app: Starlette):
-        if hasattr(rt.asr, "prewarm"):
-            asyncio.create_task(_safe_prewarm(rt.asr))
         try:
             yield
         finally:
             await sessions.aclose_all()
-
-    async def _safe_prewarm(asr_obj: Any) -> None:
-        try:
-            await asr_obj.prewarm()
-        except Exception as exc:
-            print(f"[ASR] Startup prewarm warning: {exc}", flush=True)
 
     async def health(req: Request) -> JSONResponse:
         target = sessions.get(_extract_session_id(req))
@@ -174,18 +165,11 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
                 "url": rt.cfg.llm.base_url,
                 "model": rt.cfg.llm.model,
                 "has_token": bool(rt.cfg.llm.api_key()),
-                "asr_has_token": bool(rt.cfg.asr.api_key()),
                 "llm": {
                     "dialect": rt.cfg.llm.dialect,
                     "base_url": rt.cfg.llm.base_url,
                     "model": rt.cfg.llm.model,
                     "has_api_key": bool(rt.cfg.llm.api_key()),
-                },
-                "asr": {
-                    "mode": rt.cfg.asr.mode,
-                    "endpoint": rt.cfg.asr.endpoint,
-                    "model": rt.cfg.asr.model,
-                    "has_api_key": bool(rt.cfg.asr.api_key()),
                 },
             }
         )
@@ -193,8 +177,7 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
     async def update_config(req: Request) -> JSONResponse:
         body = await req.json()
         llm_in = dict(body.get("llm")) if isinstance(body.get("llm"), dict) else {}
-        asr_in = dict(body.get("asr")) if isinstance(body.get("asr"), dict) else {}
-        # Support flat shorthand keys (`url`/`base_url`, `model`, `llm_api_key`/`token`/`api_key`, `asr_url`, `asr_model`, `asr_api_key`/`asr_token`)
+        # Support flat shorthand keys (`url`/`base_url`, `model`, `llm_api_key`/`token`/`api_key`)
         for src_k, dst_k in (
             ("url", "base_url"),
             ("base_url", "base_url"),
@@ -211,21 +194,6 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             llm_in["base_url"] = llm_in["url"]
         if "api_key" not in llm_in and isinstance(llm_in.get("token"), str):
             llm_in["api_key"] = llm_in["token"]
-        for src_k, dst_k in (
-            ("asr_mode", "mode"),
-            ("asr_url", "endpoint"),
-            ("asr_endpoint", "endpoint"),
-            ("asr_model", "model"),
-            ("asr_token", "api_key"),
-            ("asr_api_key", "api_key"),
-        ):
-            if dst_k not in asr_in and isinstance(body.get(src_k), str):
-                asr_in[dst_k] = body[src_k]
-        if "endpoint" not in asr_in and isinstance(asr_in.get("url"), str):
-            asr_in["endpoint"] = asr_in["url"]
-        if "api_key" not in asr_in and isinstance(asr_in.get("token"), str):
-            asr_in["api_key"] = asr_in["token"]
-
         all_rts = [rt, *sessions._sessions.values(), *(s.runtime for s in sessions._app_sessions.values())]
         for r in all_rts:
             if isinstance(llm_in.get("dialect"), str) and llm_in["dialect"].strip():
@@ -242,18 +210,6 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
                 val = llm_in["api_key"].strip()
                 r.cfg.llm.api_key_value = val
                 r.cfg.llm.api_key_cleared = val == ""
-            if isinstance(asr_in.get("mode"), str) and asr_in["mode"].strip():
-                r.cfg.asr.mode = asr_in["mode"].strip()
-            if isinstance(asr_in.get("endpoint"), str) and asr_in["endpoint"].strip():
-                r.cfg.asr.endpoint = asr_in["endpoint"].strip()
-            if isinstance(asr_in.get("model"), str) and asr_in["model"].strip():
-                r.cfg.asr.model = asr_in["model"].strip()
-            if isinstance(asr_in.get("api_key"), str):
-                val = asr_in["api_key"].strip()
-                r.cfg.asr.api_key_value = val
-                r.cfg.asr.api_key_cleared = val == ""
-        if rt.cfg.asr.mode.strip().lower() == "local" and hasattr(rt.asr, "prewarm"):
-            asyncio.create_task(_safe_prewarm(rt.asr))
         return await get_config(req)
 
     async def list_sessions(_req: Request) -> JSONResponse:
@@ -333,26 +289,6 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             result.setdefault("session_id", target.session_id)
         return JSONResponse(result)
 
-    async def input_audio(req: Request) -> JSONResponse:
-        body = await req.json()
-        target = sessions.get(_extract_session_id(req, body))
-        pcm_b64 = body.get("pcm16_base64")
-        flush = bool(body.get("flush", False))
-        rate = int(body.get("sample_rate", target.cfg.vad.sample_rate))
-        triggered: list[dict[str, Any]] = []
-        if isinstance(pcm_b64, str) and pcm_b64:
-            triggered.extend(await target.feed_audio_pcm(base64.b64decode(pcm_b64), sample_rate=rate))
-        if flush:
-            triggered.extend(await target.flush_audio(sample_rate=rate))
-        return JSONResponse(
-            {
-                "ok": True,
-                "session_id": target.session_id,
-                "in_speech": target.vad.in_speech,
-                "triggered": triggered,
-            }
-        )
-
     async def control_stop(req: Request) -> JSONResponse:
         body: dict[str, Any] = {}
         try:
@@ -387,9 +323,7 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
                 msg = await ws.receive()
                 if msg["type"] == "websocket.disconnect":
                     break
-                if msg.get("bytes") is not None:
-                    await target.feed_audio_pcm(msg["bytes"])
-                elif msg.get("text") is not None:
+                if msg.get("text") is not None:
                     try:
                         payload = json.loads(msg["text"])
                     except json.JSONDecodeError:
@@ -410,8 +344,6 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
                                 mime_type=str(payload.get("mime_type", "image/jpeg")),
                                 label="ws_frame",
                             )
-                    elif kind == "audio_flush":
-                        await target.flush_audio(sample_rate=int(payload.get("sample_rate", target.cfg.vad.sample_rate)))
                     elif kind == "stop":
                         await target.stop_current(reason="ws_stop")
                     elif kind == "ping":
@@ -443,7 +375,6 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             Route("/v1/history", history_tail, methods=["GET"]),
             Route("/v1/input/frame", input_frame, methods=["POST"]),
             Route("/v1/input/text", input_text, methods=["POST"]),
-            Route("/v1/input/audio", input_audio, methods=["POST"]),
             Route("/v1/control/stop", control_stop, methods=["POST"]),
             WebSocketRoute("/v1/stream", stream_ws),
             WebSocketRoute("/v1/session", skydive_session_ws),

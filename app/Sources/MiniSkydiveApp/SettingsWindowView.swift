@@ -77,35 +77,6 @@ struct SettingsWindowView: View {
                 }
             }
 
-            Section("Speech Recognition (ASR)") {
-                Picker("ASR Engine", selection: $vm.asrMode) {
-                    Text("Built-in Local (SenseVoice-Small int8)").tag("local")
-                    Text("Remote OpenAI-Compatible API").tag("http")
-                }
-                .pickerStyle(.segmented)
-
-                if vm.asrMode == "local" {
-                    Text("Runs SenseVoice-Small int8 locally on Apple Silicon / CPU (~20 ms partial streaming, zero API key required).")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                } else {
-                    TextField("ASR Endpoint", text: $vm.asrEndpoint)
-                        .font(.system(.body, design: .monospaced))
-                    TextField("ASR Model", text: $vm.asrModel)
-                        .font(.system(.body, design: .monospaced))
-                    HStack {
-                        SecureField(
-                            vm.hasSavedASRToken ? "Saved in Keychain (paste to replace)" : "Independent ASR API Key",
-                            text: $vm.asrTokenInput
-                        )
-                        .font(.system(.body, design: .monospaced))
-                        if vm.hasSavedASRToken {
-                            Button("Clear") { vm.applyConfig(clearASRToken: true) }
-                        }
-                    }
-                }
-            }
-
             Section {
                 HStack {
                     if let banner = vm.configBanner {
@@ -138,7 +109,7 @@ struct SettingsWindowView: View {
 
             Section("Behavior") {
                 Toggle("Allow desktop control (Drive mode)", isOn: $vm.driveMode)
-                Toggle("Route short replies & transcripts to bottom captions", isOn: $vm.routeRepliesToCaptions)
+                Toggle("Route short replies to bottom captions", isOn: $vm.routeRepliesToCaptions)
                 Toggle("Let model see MiniSkydive's own windows", isOn: $vm.letModelSeeOwnWindow)
             }
         }
@@ -158,12 +129,6 @@ struct SettingsWindowView: View {
                     detail: "Required to click, type, scroll, and execute shortcuts on macOS.",
                     granted: vm.hasAccessibilityPermission,
                     action: { vm.requestAccessibilityPermission() }
-                )
-                permissionRow(
-                    title: "Microphone",
-                    detail: "Required for 7×24 real-time streaming voice input.",
-                    granted: vm.hasMicPermission,
-                    action: { vm.requestMicPermission() }
                 )
             }
 
@@ -195,11 +160,11 @@ struct SettingsWindowView: View {
     private var shortcutsTab: some View {
         Form {
             Section("Global Shortcuts") {
-                shortcutRow("⌃Space", "Mute / resume 7×24 live voice listening")
+                shortcutRow("⌃Space", "Toggle screen watch")
                 shortcutRow("⌥Space", "Show or hide the Floating Companion Bar")
                 shortcutRow("⌥D", "Toggle interactive Metal screen drawing mode")
                 shortcutRow("Esc", "Clear screen ink / stop the current task")
-                shortcutRow("Esc × 2", "Pause 7×24 voice & screen watch immediately")
+                shortcutRow("Esc × 2", "Pause 7×24 screen watch immediately")
             }
         }
     }

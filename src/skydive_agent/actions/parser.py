@@ -8,7 +8,7 @@ import shlex
 
 from ..types import ActionCommand
 
-_STRING_VERBS = {"say", "reply", "answer", "popup", "speak", "type", "open_app", "open_url", "done", "escalate", "plan"}
+_STRING_VERBS = {"say", "reply", "answer", "popup", "type", "open_app", "open_url", "done", "escalate", "plan"}
 _PREFIX_RE = re.compile(r"^(?:[-*•>]+\s*|\d+[.)]\s+|`+)")
 _DSML_INVOKE_RE = re.compile(r'^<[｜|]DSML[｜|]\s*invoke\s+name=["\']([A-Za-z_]+)["\']\s*>?\s*')
 _DSML_CLOSE_RE = re.compile(r"</?[｜|]DSML[｜|][^>]*>")
@@ -249,7 +249,7 @@ def parse_action_line(raw_line: str) -> ActionCommand | None:
     if first_verb in _STRING_VERBS and len(parts) == 2:
         text = _unquote(parts[1])
         if text:
-            if first_verb in ("say", "reply", "answer", "popup", "speak"):
+            if first_verb in ("say", "reply", "answer", "popup"):
                 norm_verb = "say"
             elif first_verb in ("escalate", "plan"):
                 norm_verb = "escalate"
@@ -371,60 +371,8 @@ _INSTANT_CLEAR_RE = re.compile(
     r"|(?:please\s+)?clear\s+(?:the\s+)?(?:ink|drawing|overlay|captions))[\s。.!！]*",
     re.IGNORECASE,
 )
-_DESTRUCTIVE_PARTIAL_RE = re.compile(
-    r"(?:删|清空|卸载|发送|发出|提交|付款|支付|关闭|退出|重启|关机|"
-    r"\b(?:delete|remove|rm|send|submit|pay|purchase|close|quit|exit|kill|shutdown)\b)",
-    re.IGNORECASE,
-)
-_OPEN_VERB_RE = re.compile(
-    r"(?:打开|启动|切到|切换|进入|回到|进一下|开一下|\b(?:open|launch|start|go to|visit|switch to)\b)",
-    re.IGNORECASE,
-)
-_INSTANT_SITES: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(?:bilibili|b站|哔哩哔哩|beli\s*beli)", re.IGNORECASE), "https://www.bilibili.com"),
-    (re.compile(r"\bgithub\b", re.IGNORECASE), "https://github.com"),
-    (re.compile(r"\barxiv\b", re.IGNORECASE), "https://arxiv.org"),
-    (re.compile(r"(?:\byoutube\b|油管)", re.IGNORECASE), "https://www.youtube.com"),
-    (re.compile(r"(?:\bgoogle\b|谷歌搜索)", re.IGNORECASE), "https://www.google.com"),
-    (re.compile(r"(?:百度|\bbaidu\b)", re.IGNORECASE), "https://www.baidu.com"),
-)
-_INSTANT_APPS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"(?:vs\s*code|visual\s*studio\s*code)", re.IGNORECASE), "Visual Studio Code"),
-    (re.compile(r"(?:谷歌浏览器|浏览器|\bchrome\b)", re.IGNORECASE), "Google Chrome"),
-    (re.compile(r"\bsafari\b", re.IGNORECASE), "Safari"),
-    (re.compile(r"(?:终端|\bterminal\b)", re.IGNORECASE), "Terminal"),
-    (re.compile(r"(?:备忘录|\bnotes\b)", re.IGNORECASE), "Notes"),
-    (re.compile(r"(?:计算器|\bcalculator\b)", re.IGNORECASE), "Calculator"),
-    (re.compile(r"(?:微信|\bwechat\b)", re.IGNORECASE), "WeChat"),
-    (re.compile(r"(?:飞书|\blark\b|\bfeishu\b)", re.IGNORECASE), "Lark"),
-    (re.compile(r"(?:无边记|画板|白板|\bfreeform\b)", re.IGNORECASE), "Freeform"),
-    (re.compile(r"(?:访达|\bfinder\b)", re.IGNORECASE), "Finder"),
-    (re.compile(r"(?:系统设置|\bsettings\b)", re.IGNORECASE), "System Settings"),
-    (re.compile(r"(?:邮件|\bmail\b)", re.IGNORECASE), "Mail"),
-    (re.compile(r"(?:日历|\bcalendar\b)", re.IGNORECASE), "Calendar"),
-)
-
-
 def match_instant_clear(text: str) -> ActionCommand | None:
     """Match only a standalone request to clear the overlay, never a general erase request."""
     if _INSTANT_CLEAR_RE.fullmatch(text.strip()):
         return ActionCommand(verb="clear", args={}, raw="clear")
-    return None
-
-
-def match_instant_partial_prep(partial_text: str) -> ActionCommand | None:
-    """Zero-LLM overlay clear or speculative reversible app/site open mid-sentence."""
-    text = (partial_text or "").strip()
-    if clear := match_instant_clear(text):
-        return clear
-    if not text or _DESTRUCTIVE_PARTIAL_RE.search(text):
-        return None
-    if not _OPEN_VERB_RE.search(text):
-        return None
-    for pat, url in _INSTANT_SITES:
-        if pat.search(text):
-            return ActionCommand(verb="open_url", args={"text": url}, raw=f'open_url "{url}"')
-    for pat, app in _INSTANT_APPS:
-        if pat.search(text):
-            return ActionCommand(verb="open_app", args={"text": app}, raw=f'open_app "{app}"')
     return None

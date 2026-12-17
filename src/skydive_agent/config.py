@@ -69,44 +69,6 @@ class ContextConfig:
 
 
 @dataclass
-class VADConfig:
-    backend: str = "silero"  # silero (local CPU ONNX) | auto | energy
-    sample_rate: int = 16000
-    frame_ms: int = 30
-    speech_dbfs: float = -38.0
-    silero_threshold: float = 0.5
-    silero_model_path: str = ""
-    start_ms: int = 90
-    hangover_ms: int = 450
-    streaming_partial: bool = True
-    partial_min_ms: int = 300
-    partial_interval_ms: int = 250
-
-
-@dataclass
-class ASRConfig:
-    mode: str = "local"  # local (built-in SenseVoice-Small int8) | http (remote OpenAI-compatible) | ws | auto | mock
-    endpoint: str = "http://127.0.0.1:8001/v1/audio/transcriptions"
-    model: str = "FunAudioLLM/SenseVoiceSmall"
-    local_model_dir: str = ""
-    api_key_env: str = "SKYDIVE_ASR_TOKEN"
-    api_key_value: str = ""
-    api_key_cleared: bool = False
-    language: str = ""
-    timeout_s: float = 15.0
-
-    def api_key(self) -> str | None:
-        if self.api_key_cleared:
-            return None
-        if self.api_key_value:
-            return self.api_key_value
-        for env_name in (self.api_key_env, "SKYDIVE_ASR_API_KEY", "SKYDIVE_ASR_TOKEN", "SKYDIVE_DS_ASR_API_KEY"):
-            if env_name and (val := os.environ.get(env_name)):
-                return val
-        return None
-
-
-@dataclass
 class AgentConfig:
     max_steps_per_task: int = 36
     fast_burst_max_steps: int = 12  # Fast closed-loop steps before escalating to slow planner/verifier
@@ -115,7 +77,7 @@ class AgentConfig:
     dry_run: bool = True
     post_action_settle_ms: int = 250
     auto_capture_screen: bool = False
-    # Continuous visual screen-change trigger (audio + vision dual-driven)
+    # Continuous visual screen-change trigger
     proactive_screen_watch: bool = False
     watch_min_interval_s: float = 0.6
     watch_min_change_ratio: float = 0.03
@@ -125,10 +87,6 @@ class AgentConfig:
     think_frame_interval_ms: int = 180
     watch_max_edge: int = 1470
     jpeg_quality: int = 65
-    # Streaming partial-speech speculative early execution
-    early_action_on_partial: bool = True
-    early_action_min_chars: int = 3
-    early_action_max_per_utterance: int = 5
     # Slow-model memory recall & controlled bash tool loop
     allow_slow_bash: bool = True
     slow_bash_timeout_s: float = 30.0
@@ -140,8 +98,6 @@ class AppConfig:
     server: ServerConfig = field(default_factory=ServerConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     context: ContextConfig = field(default_factory=ContextConfig)
-    vad: VADConfig = field(default_factory=VADConfig)
-    asr: ASRConfig = field(default_factory=ASRConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
 
 
@@ -157,7 +113,7 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         p = Path(path).expanduser().resolve()
         with p.open("rb") as fh:
             raw = tomllib.load(fh)
-        for sec in ("server", "llm", "context", "vad", "asr", "agent"):
+        for sec in ("server", "llm", "context", "agent"):
             if isinstance(raw.get(sec), dict):
                 _apply_section(getattr(cfg, sec), raw[sec])
         # Resolve relative runs_dir safely: never write inside a signed/read-only `.app` bundle or read-only DMG!
@@ -188,20 +144,6 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         or os.environ.get("OPENAI_API_KEY")
     ):
         cfg.llm.api_key_value = v
-    if v := (os.environ.get("SKYDIVE_ASR_MODE") or os.environ.get("SKYDIVE_DS_ASR_MODE")):
-        cfg.asr.mode = v
-    if v := os.environ.get("SKYDIVE_LOCAL_ASR_DIR"):
-        cfg.asr.local_model_dir = v
-    if v := (os.environ.get("SKYDIVE_ASR_URL") or os.environ.get("SKYDIVE_DS_ASR_ENDPOINT")):
-        cfg.asr.endpoint = v
-    if v := (os.environ.get("SKYDIVE_ASR_MODEL") or os.environ.get("SKYDIVE_DS_ASR_MODEL")):
-        cfg.asr.model = v
-    if v := (
-        os.environ.get("SKYDIVE_ASR_API_KEY")
-        or os.environ.get("SKYDIVE_ASR_TOKEN")
-        or os.environ.get("SKYDIVE_DS_ASR_API_KEY")
-    ):
-        cfg.asr.api_key_value = v
     if v := os.environ.get("SKYDIVE_DS_DRY_RUN"):
         cfg.agent.dry_run = v.lower() in {"1", "true", "yes", "on"}
     return cfg

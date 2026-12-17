@@ -1,6 +1,6 @@
 """Persistent dual-format session memory (`history.txt` + structured `events.jsonl` + `frames/`).
 
-Every initial screenshot, post-action screenshot, user utterance/text, streamed
+Every initial screenshot, post-action screenshot, user text, streamed
 action, low-think reflection JSON, recall, and slow-model bash execution is persisted
 chronologically with millisecond timestamps.
 

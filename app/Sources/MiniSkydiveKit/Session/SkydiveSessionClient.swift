@@ -7,23 +7,19 @@ public protocol SkydiveSessionDelegate: AnyObject {
     func sessionDidChangeConnection(_ status: ConnectionStatus, detail: String?)
     func sessionDidUpdatePhase(_ phase: AgentPhase, label: String, detail: String?)
     func sessionDidChangeLiveState(_ on: Bool, provider: String?)
-    func sessionDidUpdateVoiceActivity(speaking: Bool)
-    func sessionDidReceiveTranscript(_ text: String, final: Bool)
     func sessionDidReceiveReply(_ text: String)
     func sessionDidReceiveInk(_ instruction: InkDrawInstruction)
     func sessionDidUpdateTask(_ task: TaskRecord)
     func sessionDidExecuteClick(atDisplayPoint point: CGPoint)
-    func sessionDidUpdateMicLevel(_ level: Float)
     func sessionDidReceiveError(code: String, message: String)
 }
 
 /// Clean-room WebSocket + HTTP client connecting MiniSkydive macOS UI, ScreenCaptureEngine,
-/// MicCaptureEngine, and QuartzActionExecutor to the Python `skydive-agent` backend.
+/// and QuartzActionExecutor to the Python `skydive-agent` backend.
 public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
     public weak var delegate: SkydiveSessionDelegate?
 
     public let screenCapture = ScreenCaptureEngine()
-    public let micCapture = MicCaptureEngine()
     public let executor = QuartzActionExecutor()
 
     private var urlSession: URLSession!
@@ -38,8 +34,6 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
     private var receiveTask: Task<Void, Never>?
     private var sessionId: String = ""
     private var sessionStartTime: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
-    private var audioSeq: UInt32 = 0
-    private var lastLevelReportTime: CFAbsoluteTime = 0
 
     public init(wsURL: URL = URL(string: MiniSkydiveConstants.defaultBrainWSURL)!) {
         self.wsURL = wsURL
@@ -83,16 +77,13 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         receiveTask = nil
         webSocket?.cancel(with: .goingAway, reason: nil)
         webSocket = nil
-        micCapture.stop()
         Task { await screenCapture.stop() }
         notifyMain { $0.sessionDidChangeConnection(.offline, detail: nil) }
     }
 
     public func setLive(_ enabled: Bool) {
         wantLive = enabled
-        micCapture.isMuted = !enabled
         if enabled && !isStopped {
-            micCapture.start()
             sendJSON(type: "live.start", data: [:])
         } else {
             sendJSON(type: "live.stop", data: [:])
@@ -134,15 +125,10 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
                 return nil
             }
             let llm = obj["llm"] as? [String: Any] ?? [:]
-            let asr = obj["asr"] as? [String: Any] ?? [:]
             return BackendRuntimeConfig(
                 llmBaseURL: (llm["base_url"] as? String) ?? (obj["url"] as? String) ?? "",
                 llmModel: (llm["model"] as? String) ?? (obj["model"] as? String) ?? "",
-                llmHasToken: (llm["has_api_key"] as? Bool) ?? (obj["has_token"] as? Bool) ?? false,
-                asrMode: (asr["mode"] as? String) ?? "local",
-                asrEndpoint: (asr["endpoint"] as? String) ?? "https://api.siliconflow.cn/v1/audio/transcriptions",
-                asrModel: (asr["model"] as? String) ?? "FunAudioLLM/SenseVoiceSmall",
-                asrHasToken: (asr["has_api_key"] as? Bool) ?? (obj["asr_has_token"] as? Bool) ?? false
+                llmHasToken: (llm["has_api_key"] as? Bool) ?? (obj["has_token"] as? Bool) ?? false
             )
         } catch {
             return nil
@@ -154,12 +140,7 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         llmBaseURL: String,
         llmModel: String,
         llmToken: String?,
-        clearLLMToken: Bool,
-        asrMode: String,
-        asrEndpoint: String,
-        asrModel: String,
-        asrToken: String?,
-        clearASRToken: Bool
+        clearLLMToken: Bool
     ) async -> Result<BackendRuntimeConfig, Error> {
         let url = httpBaseURL(from: wsURL).appendingPathComponent("v1/config")
         var payload: [String: Any] = [
@@ -172,17 +153,6 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
             payload["token"] = tok
         }
 
-        var asrPayload: [String: Any] = [
-            "mode": asrMode,
-            "endpoint": asrEndpoint.trimmingCharacters(in: .whitespacesAndNewlines),
-            "model": asrModel.trimmingCharacters(in: .whitespacesAndNewlines),
-        ]
-        if clearASRToken {
-            asrPayload["token"] = ""
-        } else if let atok = asrToken?.trimmingCharacters(in: .whitespacesAndNewlines), !atok.isEmpty {
-            asrPayload["token"] = atok
-        }
-        payload["asr"] = asrPayload
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
@@ -201,11 +171,7 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
             return .success(BackendRuntimeConfig(
                 llmBaseURL: llmBaseURL,
                 llmModel: llmModel,
-                llmHasToken: !clearLLMToken && !(llmToken ?? "").isEmpty,
-                asrMode: asrMode,
-                asrEndpoint: asrEndpoint,
-                asrModel: asrModel,
-                asrHasToken: !clearASRToken && !(asrToken ?? "").isEmpty
+                llmHasToken: !clearLLMToken && !(llmToken ?? "").isEmpty
             ))
         } catch {
             return .failure(error)
@@ -222,7 +188,6 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         notifyMain { $0.sessionDidChangeConnection(.connecting, detail: "Connecting to \(self.wsURL.host ?? "127.0.0.1")") }
 
         sessionStartTime = CFAbsoluteTimeGetCurrent()
-        audioSeq = 0
         let task = urlSession.webSocketTask(with: wsURL)
         task.maximumMessageSize = 32 * 1024 * 1024
         self.webSocket = task
@@ -299,7 +264,6 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         guard !isStopped else { return }
         webSocket = nil
         receiveTask?.cancel()
-        micCapture.stop()
         Task { await screenCapture.stop() }
 
         reconnectAttempt += 1
@@ -333,29 +297,6 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
                 "changed_rect": meta.changedRect,
                 "change_ratio": meta.changeRatio,
             ])
-        }
-
-        micCapture.onPCMChunk = { [weak self] pcmData, level in
-            guard let self, !self.isStopped else { return }
-            let now = CFAbsoluteTimeGetCurrent()
-            if (now - self.lastLevelReportTime) >= 0.05 {
-                self.lastLevelReportTime = now
-                self.notifyMain { $0.sessionDidUpdateMicLevel(level) }
-            }
-            guard !pcmData.isEmpty else { return }
-            self.audioSeq &+= 1
-            let ts = max(0, now - self.sessionStartTime)
-            let packet = MediaPacketCodec.encode(
-                channel: .pcm24kMono,
-                timestamp: ts,
-                sequence: self.audioSeq,
-                payload: pcmData
-            )
-            self.sendBinary(packet)
-        }
-
-        micCapture.onError = { [weak self] msg in
-            self?.notifyMain { $0.sessionDidReceiveError(code: "mic", message: msg) }
         }
 
         screenCapture.onError = { msg in
@@ -440,8 +381,6 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
             if wantLive {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.isStopped, self.wantLive else { return }
-                    self.micCapture.isMuted = false
-                    self.micCapture.start()
                     self.sendJSON(type: "live.start", data: [:])
                 }
             }
@@ -451,7 +390,7 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
             let detail = d["detail"] as? String
             let phase: AgentPhase = {
                 switch label.lowercased() {
-                case "listening": return .listening
+                case "watching": return .watching
                 case "working", "thinking", "acting": return .working
                 case "paused": return .paused
                 case "error": return .error
@@ -463,20 +402,7 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         case "live.state":
             let on = (d["on"] as? Bool) ?? false
             wantLive = on
-            micCapture.isMuted = !on
-            if on { micCapture.start() }
             notifyMain { $0.sessionDidChangeLiveState(on, provider: d["provider"] as? String) }
-
-        case "live.activity":
-            let speaking = (d["active"] as? Bool) ?? false
-            notifyMain { $0.sessionDidUpdateVoiceActivity(speaking: speaking) }
-
-        case "live.transcript":
-            let text = (d["text"] as? String) ?? ""
-            let isFinal = (d["final"] as? Bool) ?? true
-            if !text.isEmpty {
-                notifyMain { $0.sessionDidReceiveTranscript(text, final: isFinal) }
-            }
 
         case "say":
             let text = (d["text"] as? String) ?? ""

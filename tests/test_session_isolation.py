@@ -6,12 +6,10 @@ import importlib.util
 from pathlib import Path
 from typing import Any, AsyncIterator
 
-import pytest
 from starlette.testclient import TestClient
 
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.api.server import create_app
-from skydive_agent.audio.asr import MockASR
 from skydive_agent.config import AppConfig, LLMConfig
 from skydive_agent.llm.client import LLMCallResult, UnifiedDualModeLLM
 
@@ -61,7 +59,7 @@ def test_api_multi_session_isolation(tmp_path: Path) -> None:
     cfg.agent.reflect_mode = "smart"
 
     mock_llm = _SessionMockLLM()
-    rt = SkyDiveRuntime(cfg, llm=mock_llm, asr=MockASR())
+    rt = SkyDiveRuntime(cfg, llm=mock_llm)
     app = create_app(cfg, runtime=rt)
 
     with TestClient(app) as client:

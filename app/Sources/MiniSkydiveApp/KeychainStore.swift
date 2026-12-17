@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// Lightweight macOS login Keychain helper for storing Vision LLM and ASR API keys independently.
+/// Lightweight macOS login Keychain helper for storing Vision LLM API keys independently.
 enum KeychainStore {
     private static let service = "ai.miniskydive.app.credentials"
 

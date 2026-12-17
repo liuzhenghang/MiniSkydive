@@ -5,8 +5,7 @@ from starlette.testclient import TestClient
 
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.api.server import create_app
-from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AppConfig, VADConfig
+from skydive_agent.config import AppConfig
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.llm.client import LLMCallResult
 
@@ -40,9 +39,8 @@ class StubLLM:
 
 def test_http_and_websocket_endpoints(tmp_path):
     rt = SkyDiveRuntime(
-        AppConfig(vad=VADConfig(backend="energy")),
+        AppConfig(),
         llm=StubLLM(),
-        asr=MockASR("Open settings"),
         history=HistoryStore(tmp_path, session_id="api-test"),
     )
     app = create_app(runtime=rt)
@@ -52,34 +50,29 @@ def test_http_and_websocket_endpoints(tmp_path):
 
         cfg_get = client.get("/v1/config")
         assert cfg_get.status_code == 200 and cfg_get.json()["model"] == "your-vision-model"
-        # Flat shorthand (`url`, `model`, `token`, `asr_url`, `asr_model`)
+        # Flat shorthand (`url`, `model`, `token`)
         cfg_flat = client.post(
             "/v1/config",
             json={
                 "url": "https://flat.example.com/v1",
                 "model": "vision-model-v1",
                 "token": "sk-flat-token",
-                "asr_url": "https://asr.example.com/v1/audio/transcriptions",
-                "asr_model": "asr-model-v1",
             },
         )
         assert cfg_flat.status_code == 200
         assert cfg_flat.json()["url"] == "https://flat.example.com/v1"
         assert cfg_flat.json()["model"] == "vision-model-v1"
         assert cfg_flat.json()["has_token"] is True
-        assert cfg_flat.json()["asr"]["endpoint"] == "https://asr.example.com/v1/audio/transcriptions"
         # Nested format also works
         cfg_set = client.post(
             "/v1/config",
             json={
                 "llm": {"base_url": "https://api.example.com/v1", "model": "vision-model-v2", "api_key": "sk-test"},
-                "asr": {"endpoint": "https://asr2.example.com/v1/audio/transcriptions", "model": "asr-model-v2"},
             },
         )
         assert cfg_set.status_code == 200
         assert cfg_set.json()["llm"]["base_url"] == "https://api.example.com/v1"
         assert cfg_set.json()["llm"]["has_api_key"] is True
-        assert cfg_set.json()["asr"]["endpoint"] == "https://asr2.example.com/v1/audio/transcriptions"
 
         img = base64.b64encode(b"\xff\xd8jpeg").decode("ascii")
         assert client.post("/v1/input/frame", json={"image_base64": img, "width": 896, "height": 560}).status_code == 200
@@ -105,42 +98,29 @@ def test_http_and_websocket_endpoints(tmp_path):
             assert "task.completed" in types
 
 
-def test_independent_llm_and_asr_api_keys(tmp_path, monkeypatch):
+def test_llm_api_key(tmp_path, monkeypatch):
     import asyncio
     import httpx
-    from skydive_agent.audio.asr import HttpFastASR
     from skydive_agent.llm.client import UnifiedDualModeLLM
 
     monkeypatch.setenv("SKYDIVE_LLM_API_KEY", "sk-env-llm-initial")
-    monkeypatch.setenv("SKYDIVE_ASR_API_KEY", "sk-env-asr-initial")
 
-    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg = AppConfig()
     rt = SkyDiveRuntime(
         cfg,
         llm=StubLLM(),
-        asr=MockASR("hi"),
         history=HistoryStore(tmp_path, session_id="keys-test"),
     )
     app = create_app(runtime=rt)
     with TestClient(app) as client:
         # Both start independent from their own env vars
         r0 = client.get("/v1/config").json()
-        assert r0["llm"]["has_api_key"] is True and r0["asr"]["has_api_key"] is True
+        assert r0["llm"]["has_api_key"] is True
         assert rt.cfg.llm.api_key() == "sk-env-llm-initial"
-        assert rt.cfg.asr.api_key() == "sk-env-asr-initial"
 
-        # Update ONLY LLM key -> ASR key stays untouched
         r1 = client.post("/v1/config", json={"llm_api_key": "sk-vision-999"}).json()
-        assert r1["llm"]["has_api_key"] is True and r1["asr"]["has_api_key"] is True
+        assert r1["llm"]["has_api_key"] is True
         assert rt.cfg.llm.api_key() == "sk-vision-999"
-        assert rt.cfg.asr.api_key() == "sk-env-asr-initial"
-
-        # Update ONLY ASR key -> LLM key stays untouched
-        r2 = client.post("/v1/config", json={"asr_api_key": "sk-asr-777"}).json()
-        assert r2["llm"]["has_api_key"] is True and r2["asr"]["has_api_key"] is True
-        assert rt.cfg.llm.api_key() == "sk-vision-999"
-        assert rt.cfg.asr.api_key() == "sk-asr-777"
-
         # Verify actual HTTP Authorization headers are completely independent
         seen_headers: dict[str, str | None] = {}
 
@@ -148,31 +128,29 @@ def test_independent_llm_and_asr_api_keys(tmp_path, monkeypatch):
             if request.url.path.endswith("/chat/completions"):
                 seen_headers["llm"] = request.headers.get("authorization")
                 return httpx.Response(200, json={"choices": [{"message": {"content": '{"task_completed":true,"should_continue":false,"next_action_plan":""}'}}]})
-            if request.url.path.endswith("/audio/transcriptions"):
-                seen_headers["asr"] = request.headers.get("authorization")
-                return httpx.Response(200, json={"text": "hello"})
             return httpx.Response(404)
 
         async def _verify_headers() -> None:
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as hc:
                 llm_c = UnifiedDualModeLLM(rt.cfg.llm, http_client=hc)
-                asr_c = HttpFastASR(rt.cfg.asr, http_client=hc)
                 await llm_c.reflect_low_thinking([{"role": "user", "content": "ok"}])
-                ev = await asr_c.transcribe(b"\x00\x00" * 160, 16000)
-                assert ev.text == "hello"
 
         asyncio.run(_verify_headers())
         assert seen_headers["llm"] == "Bearer sk-vision-999"
-        assert seen_headers["asr"] == "Bearer sk-asr-777"
-
-        # Clear ONLY ASR key -> LLM key remains intact, ASR key is cleared even with env var present
-        r3 = client.post("/v1/config", json={"asr": {"api_key": ""}}).json()
-        assert r3["llm"]["has_api_key"] is True and r3["asr"]["has_api_key"] is False
-        assert r3["has_token"] is True and r3["asr_has_token"] is False
-        assert rt.cfg.llm.api_key() == "sk-vision-999"
-        assert rt.cfg.asr.api_key() is None
-
         # Clear ONLY LLM key -> both cleared
         r4 = client.post("/v1/config", json={"llm": {"api_key": ""}}).json()
-        assert r4["llm"]["has_api_key"] is False and r4["asr"]["has_api_key"] is False
+        assert r4["llm"]["has_api_key"] is False
         assert rt.cfg.llm.api_key() is None
+
+
+def test_no_audio_endpoint_or_recognizer(tmp_path):
+    cfg = AppConfig()
+    cfg.context.runs_dir = str(tmp_path)
+    runtime = SkyDiveRuntime(cfg, llm=StubLLM())
+    with TestClient(create_app(runtime=runtime)) as client:
+        assert client.post("/v1/input/audio", json={}).status_code == 404
+        for path in ("/health", "/v1/config"):
+            data = client.get(path).json()
+            assert not any(key.startswith(("vad", "asr")) for key in data)
+        assert not hasattr(runtime, "asr")
+        assert not hasattr(runtime, "vad")

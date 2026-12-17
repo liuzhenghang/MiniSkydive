@@ -144,11 +144,11 @@ public final class BrainLauncher {
         }
 
         // Run first-launch bootstrap script if needed (standalone DMG)
-        let readyMarker = (Self.supportDirectoryURL.path as NSString).appendingPathComponent("venv/.miniskydive_ready")
+        let readyMarker = (Self.supportDirectoryURL.path as NSString).appendingPathComponent("venv/.miniskydive_text_ready")
         if let setup = plan.bootstrapScript,
            (!FileManager.default.isExecutableFile(atPath: plan.pythonExecutable)
             || !FileManager.default.fileExists(atPath: readyMarker)) {
-            onProgress?("First launch: setting up local Python & speech runtime (~30s)…")
+            onProgress?("First launch: setting up local Python runtime (~30s)…")
             let ok = await runBootstrap(scriptPath: setup, supportDir: Self.supportDirectoryURL.path)
             if !ok {
                 return .failed("Failed to initialize Python runtime. Check ~/Library/Logs/Skydive-Agent/brain.log")

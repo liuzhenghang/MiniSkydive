@@ -1,18 +1,14 @@
 import io
 import json
-import math
-import struct
 
-import numpy as np
 from PIL import Image
 from starlette.testclient import TestClient
 
 from skydive_agent.actions.executor import normalized_to_logical, resolve_app_name
 from skydive_agent.agent.runtime import SkyDiveRuntime
-from skydive_agent.api.skydive_session import MEDIA_HEADER, resample_pcm16, translate_command_to_skydive
+from skydive_agent.api.skydive_session import MEDIA_HEADER, translate_command_to_skydive
 from skydive_agent.api.server import create_app
-from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AppConfig, VADConfig
+from skydive_agent.config import AppConfig
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.llm.client import LLMCallResult
 from skydive_agent.types import ActionCommand, ScreenFrame
@@ -22,17 +18,6 @@ def _make_jpeg(w: int = 800, h: int = 500) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", (w, h), (30, 40, 50)).save(buf, format="JPEG", quality=60)
     return buf.getvalue()
-
-
-def _speech_pcm24k(seconds: float = 0.25, freq: float = 440.0, amp: int = 12000) -> bytes:
-    n = int(24000 * seconds)
-    t = np.arange(n, dtype=np.float32) / 24000.0
-    sig = (amp * np.sin(2.0 * math.pi * freq * t)).astype(np.int16)
-    return sig.tobytes()
-
-
-def _silence_pcm24k(seconds: float = 0.6) -> bytes:
-    return np.zeros(int(24000 * seconds), dtype=np.int16).tobytes()
 
 
 class StubDualModeLLM:
@@ -95,17 +80,13 @@ def test_macos_helpers_and_skydive_command_translation():
     assert line4 == "press cmd+l"
 
     # 24kHz -> 16kHz downsampling length check
-    pcm24 = _speech_pcm24k(0.1)
-    pcm16 = resample_pcm16(pcm24, 24000, 16000)
-    assert abs(len(pcm16) - 1600 * 2) <= 4
 
 
-def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
+def test_skydive_session_text_roundtrip(tmp_path):
     llm = StubDualModeLLM()
-    asr = MockASR("Click center and type test")
-    cfg = AppConfig(vad=VADConfig(backend="energy", start_ms=60, hangover_ms=150, speech_dbfs=-30.0))
+    cfg = AppConfig()
     cfg.context.runs_dir = str(tmp_path)
-    rt = SkyDiveRuntime(cfg, llm=llm, asr=asr, history=HistoryStore(tmp_path, session_id="ff-base"))
+    rt = SkyDiveRuntime(cfg, llm=llm, history=HistoryStore(tmp_path, session_id="ff-base"))
     app = create_app(runtime=rt)
 
     with TestClient(app) as client:
@@ -131,6 +112,10 @@ def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
             assert label["type"] == "computer.label.updated"
 
             # 2. Push binary ScreenCaptureKit JPEG frame (800x500)
+            # Old audio packets must leave the session available for text and frames.
+            ws.send_bytes(MEDIA_HEADER.pack(2, 0.05, 6) + bytes(4800))
+            ws.send_json({"type": "input.audio.end", "data": {}})
+
             jpg = _make_jpeg(800, 500)
             ws.send_bytes(MEDIA_HEADER.pack(1, 0.1, 7) + jpg)
 
@@ -165,37 +150,6 @@ def test_skydive_session_text_and_live_vad_asr_roundtrip(tmp_path):
             reflect_msgs = llm.calls[1][1]
             assert reflect_msgs[: len(fast_msgs)] == fast_msgs
 
-            # 4. Live mode: 24kHz PCM16 -> local VAD -> remote ASR -> live.transcript + auto task
-            ws.send_json({"type": "live.start", "id": "e3", "ts": 1.0, "data": {"provider": "skydive:silero-vad+qwen3-asr"}})
-            live_on = None
-            for _ in range(5):
-                ev = ws.receive_json()
-                if ev["type"] == "live.state":
-                    live_on = ev
-                    break
-            assert live_on is not None and live_on["data"]["on"] is True
-            # Drain label update if emitted
-            ws.send_bytes(MEDIA_HEADER.pack(2, 1.1, 1) + _speech_pcm24k(0.25))
-            ws.send_bytes(MEDIA_HEADER.pack(2, 1.4, 2) + _silence_pcm24k(0.35))
-
-            got_transcript = False
-            for _ in range(30):
-                ev = ws.receive_json()
-                if ev["type"] == "live.transcript" and ev["data"]["text"] == "Click center and type test":
-                    got_transcript = True
-                if ev["type"] == "computer.commands":
-                    for c in ev["data"]["cmds"]:
-                        ws.send_json({
-                            "type": "computer.command.results",
-                            "id": "ack2_" + c["cmd_id"],
-                            "ts": 1.6,
-                            "data": {"results": [{"cmd_id": c["cmd_id"], "ok": True, "at": 1.6}]},
-                        })
-                if ev["type"] == "task.updated" and ev["data"]["state"] == "done" and ev["data"]["task_id"] == "2":
-                    break
-
-            assert got_transcript is True
-            assert asr.calls == 1
 
 
 def test_assistant_popup_say_reply_without_gui_clicks(tmp_path):
@@ -226,9 +180,9 @@ def test_assistant_popup_say_reply_without_gui_clicks(tmp_path):
         async def aclose(self):
             return None
 
-    cfg = AppConfig(vad=VADConfig(backend="energy"))
+    cfg = AppConfig()
     cfg.context.runs_dir = str(tmp_path)
-    rt = SkyDiveRuntime(cfg, llm=SayOnlyLLM(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="say-test"))
+    rt = SkyDiveRuntime(cfg, llm=SayOnlyLLM(), history=HistoryStore(tmp_path, session_id="say-test"))
     app = create_app(runtime=rt)
 
     with TestClient(app) as client:
@@ -308,12 +262,11 @@ def test_parser_robustness_and_fresh_frame_per_task(tmp_path):
     import asyncio
 
     async def _run():
-        cfg = AppConfig(vad=VADConfig(backend="energy"))
+        cfg = AppConfig()
         cfg.agent.auto_capture_screen = False
         rt = SkyDiveRuntime(
             cfg,
             llm=TwoTaskLLM(),
-            asr=MockASR(),
             history=HistoryStore(tmp_path, session_id="fresh-frame"),
             frame_provider=provider,
         )

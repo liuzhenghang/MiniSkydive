@@ -10,8 +10,7 @@ from starlette.testclient import TestClient
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.api.skydive_session import MEDIA_HEADER
 from skydive_agent.api.server import create_app
-from skydive_agent.audio.asr import MockASR
-from skydive_agent.config import AgentConfig, AppConfig, VADConfig
+from skydive_agent.config import AgentConfig, AppConfig
 from skydive_agent.context.history_store import HistoryStore
 from skydive_agent.llm.client import LLMCallResult
 from skydive_agent.types import ScreenFrame
@@ -23,10 +22,10 @@ def _jpeg(w: int = 800, h: int = 500, color=(20, 30, 50)) -> bytes:
     return buf.getvalue()
 
 
-def test_proactive_watch_noop_skips_reflector_and_preserves_100_percent_prefix_for_voice(tmp_path):
+def test_proactive_watch_noop_skips_reflector_and_preserves_100_percent_prefix_for_text(tmp_path):
     calls: list[tuple[str, list[dict]]] = []
 
-    class WatchNoopThenVoiceLLM:
+    class WatchNoopThenTextLLM:
         def __init__(self):
             self.last_usage = {}
             self.last_ttft_ms = 3.0
@@ -56,7 +55,6 @@ def test_proactive_watch_noop_skips_reflector_and_preserves_100_percent_prefix_f
             return None
 
     cfg = AppConfig(
-        vad=VADConfig(backend="energy"),
         agent=AgentConfig(
             dry_run=True,
             proactive_screen_watch=True,
@@ -66,8 +64,8 @@ def test_proactive_watch_noop_skips_reflector_and_preserves_100_percent_prefix_f
         ),
     )
     cfg.context.runs_dir = str(tmp_path)
-    llm = WatchNoopThenVoiceLLM()
-    rt = SkyDiveRuntime(cfg, llm=llm, asr=MockASR(), history=HistoryStore(tmp_path, session_id="watch-noop"))
+    llm = WatchNoopThenTextLLM()
+    rt = SkyDiveRuntime(cfg, llm=llm, history=HistoryStore(tmp_path, session_id="watch-noop"))
     app = create_app(runtime=rt)
 
     with TestClient(app) as client:
@@ -124,7 +122,7 @@ def test_proactive_watch_noop_skips_reflector_and_preserves_100_percent_prefix_f
             assert calls[1][1][: len(calls[0][1])] == calls[0][1]
 
 
-def test_proactive_watch_action_escalates_to_reflector_and_respects_cooldown_and_voice_bargein(tmp_path):
+def test_proactive_watch_action_escalates_to_reflector_and_respects_cooldown_and_text_bargein(tmp_path):
     calls: list[tuple[str, list[dict]]] = []
 
     class ProactiveActAndBargeInLLM:
@@ -141,12 +139,12 @@ def test_proactive_watch_action_escalates_to_reflector_and_respects_cooldown_and
                 # Proactive watch decides to pop up a message -> must escalate to slow reflector
                 yield 'say "Build finished!"\n'
             elif self.n == 2:
-                # Second proactive watch hangs mid-stream and gets interrupted by user voice/text!
+                # Second proactive watch hangs mid-stream and gets interrupted by user text/text!
                 self.watch_started.set()
                 await asyncio.sleep(5.0)
                 yield "noop\n"
             else:
-                yield 'say "Got your voice command"\n'
+                yield 'say "Got your text command"\n'
                 yield 'done "ok"\n'
 
         async def reflect_low_thinking(self, messages) -> LLMCallResult:
@@ -166,7 +164,6 @@ def test_proactive_watch_action_escalates_to_reflector_and_respects_cooldown_and
     async def _run():
         llm = ProactiveActAndBargeInLLM()
         cfg = AppConfig(
-            vad=VADConfig(backend="energy"),
             agent=AgentConfig(
                 dry_run=True,
                 proactive_screen_watch=True,
@@ -177,7 +174,6 @@ def test_proactive_watch_action_escalates_to_reflector_and_respects_cooldown_and
         rt = SkyDiveRuntime(
             cfg,
             llm=llm,
-            asr=MockASR(),
             history=HistoryStore(tmp_path, session_id="watch-act"),
             frame_provider=lambda seq: ScreenFrame(jpeg_bytes=_jpeg(), width=800, height=500, seq=seq),
         )
@@ -187,7 +183,7 @@ def test_proactive_watch_action_escalates_to_reflector_and_respects_cooldown_and
         assert [k for k, _ in calls] == ["fast"]
         assert rt.last_action_finished_at > 0
 
-        # 2. Mid-watch voice/text barge-in interrupts cleanly & preserves 100% KV-cache prefix!
+        # 2. Mid-watch text/text barge-in interrupts cleanly & preserves 100% KV-cache prefix!
         await rt.submit_screen_watch(ScreenFrame(jpeg_bytes=_jpeg(), width=800, height=500, seq=2), change_ratio=0.3, wait=False)
         await asyncio.wait_for(llm.watch_started.wait(), timeout=2.0)
         res3 = await rt.submit_text("actually open terminal", wait=True)
@@ -263,7 +259,6 @@ def test_local_diff_masks_floating_bar_and_always_reflect_skips_watch_say(tmp_pa
         rt = SkyDiveRuntime(
             cfg,
             llm=WatchNarrateLLM(),
-            asr=MockASR(),
             history=HistoryStore(tmp_path, session_id="watch-always"),
             frame_provider=lambda seq: ScreenFrame(jpeg_bytes=b3.getvalue(), width=1470, height=956, seq=seq),
         )
@@ -277,7 +272,7 @@ def test_local_diff_masks_floating_bar_and_always_reflect_skips_watch_say(tmp_pa
 
 def test_idle_watch_backoff_prevents_noop_bloat_and_resets_on_user_input(tmp_path):
     """Repeated idle `watch -> noop` checks back off to zero-LLM silent HistoryStore archiving,
-    and immediately reset to full cadence as soon as the user speaks or types."""
+    and immediately reset to full cadence as soon as the user types."""
     calls: list[str] = []
 
     class NoopWatchLLM:
@@ -299,7 +294,6 @@ def test_idle_watch_backoff_prevents_noop_bloat_and_resets_on_user_input(tmp_pat
             return None
 
     cfg = AppConfig(
-        vad=VADConfig(backend="energy"),
         agent=AgentConfig(
             dry_run=True,
             proactive_screen_watch=True,
@@ -309,7 +303,7 @@ def test_idle_watch_backoff_prevents_noop_bloat_and_resets_on_user_input(tmp_pat
         ),
     )
     cfg.context.runs_dir = str(tmp_path)
-    rt = SkyDiveRuntime(cfg, llm=NoopWatchLLM(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="watch-backoff"))
+    rt = SkyDiveRuntime(cfg, llm=NoopWatchLLM(), history=HistoryStore(tmp_path, session_id="watch-backoff"))
     app = create_app(runtime=rt)
 
     with TestClient(app) as client:
@@ -373,7 +367,6 @@ def test_idle_watch_noop_never_sticks_ui_label_on_action(tmp_path):
             return None
 
     cfg = AppConfig(
-        vad=VADConfig(backend="energy"),
         agent=AgentConfig(
             dry_run=True,
             proactive_screen_watch=True,
@@ -383,7 +376,7 @@ def test_idle_watch_noop_never_sticks_ui_label_on_action(tmp_path):
         ),
     )
     cfg.context.runs_dir = str(tmp_path)
-    rt = SkyDiveRuntime(cfg, llm=OnlyNoopLLM(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="label-state"))
+    rt = SkyDiveRuntime(cfg, llm=OnlyNoopLLM(), history=HistoryStore(tmp_path, session_id="label-state"))
     app = create_app(runtime=rt)
 
     with TestClient(app) as client:
@@ -397,7 +390,7 @@ def test_idle_watch_noop_never_sticks_ui_label_on_action(tmp_path):
             ev1 = ws.receive_json()
             ev2 = ws.receive_json()
             assert ev1["type"] == "session.created"
-            assert ev2["type"] == "computer.label.updated" and ev2["data"]["label"] == "Listening"
+            assert ev2["type"] == "computer.label.updated" and ev2["data"]["label"] == "Watching"
 
             # Trigger watch -> noop, then send single-Esc user stop, then live.stop:
             # NO `Working/Action` or `Paused` label may EVER be emitted!
@@ -416,8 +409,8 @@ def test_idle_watch_noop_never_sticks_ui_label_on_action(tmp_path):
             assert seen_labels == [("Idle", None)], f"Unexpected label transitions during watch noop / user stop: {seen_labels}"
 
 
-def test_runtime_exception_closes_active_task_and_resets_label_to_listening(tmp_path):
-    """If the LLM stream raises an error mid-task, activeTask MUST close and label MUST return to Listening."""
+def test_runtime_exception_closes_active_task_and_resets_label_to_watching(tmp_path):
+    """If the LLM stream raises an error mid-task, activeTask MUST close and label MUST return to Watching."""
 
     class FailingLLM:
         last_usage = {}
@@ -433,9 +426,9 @@ def test_runtime_exception_closes_active_task_and_resets_label_to_listening(tmp_
         async def aclose(self):
             return None
 
-    cfg = AppConfig(vad=VADConfig(backend="energy"), agent=AgentConfig(dry_run=True, proactive_screen_watch=False))
+    cfg = AppConfig(agent=AgentConfig(dry_run=True, proactive_screen_watch=False))
     cfg.context.runs_dir = str(tmp_path)
-    rt = SkyDiveRuntime(cfg, llm=FailingLLM(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="err-reset"))
+    rt = SkyDiveRuntime(cfg, llm=FailingLLM(), history=HistoryStore(tmp_path, session_id="err-reset"))
     app = create_app(runtime=rt)
 
     with TestClient(app) as client:
@@ -447,7 +440,7 @@ def test_runtime_exception_closes_active_task_and_resets_label_to_listening(tmp_
                 "data": {"client": "MiniSkydive/0.2", "displays": [], "modes": ["drive"], "mode": "drive", "drive_consent": True},
             })
             assert ws.receive_json()["type"] == "session.created"
-            assert ws.receive_json()["data"]["label"] == "Listening"
+            assert ws.receive_json()["data"]["label"] == "Watching"
             ws.send_bytes(MEDIA_HEADER.pack(1, 0.1, 1) + _jpeg(color=(40, 80, 120)))
             ws.send_json({"type": "input.text.append", "id": "t1", "ts": 0.2, "data": {"text": "上。"}})
 
@@ -462,40 +455,9 @@ def test_runtime_exception_closes_active_task_and_resets_label_to_listening(tmp_
                     labels.append(ev["data"]["label"])
                 elif ev["type"] == "error":
                     saw_error = True
-                if saw_error and task_states and task_states[-1] == "stopped" and labels and labels[-1] == "Listening":
+                if saw_error and task_states and task_states[-1] == "stopped" and labels and labels[-1] == "Watching":
                     break
 
             assert saw_error, "Expected error event"
             assert task_states and task_states[-1] == "stopped", f"Active task leaked after error: {task_states}"
-            assert labels and labels[-1] == "Listening", f"Label stayed stuck after error: {labels}"
-
-
-def test_early_partial_noop_never_triggers_working_action_or_stop_button(tmp_path):
-    """Speculative partial speech returning `noop` must NEVER flip the Floating Bar to Working/Action."""
-
-    class OnlyNoopLLM:
-        last_usage = {}
-        last_ttft_ms = 2.0
-
-        async def stream_fast_action(self, messages):
-            yield "noop\n"
-
-        async def reflect_low_thinking(self, messages) -> LLMCallResult:
-            return LLMCallResult(content='{"task_completed": true, "should_continue": false, "next_action_plan": ""}', elapsed_ms=2.0)
-
-        async def aclose(self):
-            return None
-
-    cfg = AppConfig(vad=VADConfig(backend="energy"), agent=AgentConfig(dry_run=True, early_action_on_partial=True))
-    cfg.context.runs_dir = str(tmp_path)
-    rt = SkyDiveRuntime(cfg, llm=OnlyNoopLLM(), asr=MockASR(), history=HistoryStore(tmp_path, session_id="early-noop-ui"))
-    seen_events: list[str] = []
-
-    async def _collect(ev):
-        seen_events.append(ev.type)
-
-    rt.on_event(_collect)
-    import asyncio
-    res = asyncio.run(rt.submit_partial_speech("让我们能玩来玩", wait=True))
-    assert res["status"] == "early_noop"
-    assert "task.started" not in seen_events, f"early_partial should not emit task.started: {seen_events}"
+            assert labels and labels[-1] == "Watching", f"Label stayed stuck after error: {labels}"

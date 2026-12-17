@@ -1,90 +1,18 @@
-<div align="center">
-  <a href="https://miniskydive.github.io"><img src="assets/banner.png" width="100%" alt="MiniSkydive — An Open-Source Exploration of OpenAI's Skydive" /></a>
-  <p><strong>You Speak, I Act</strong> — An open-source Skydive style desktop agent</p>
+# MiniSkydive · Text and screen control
 
-  <p>
-    <a href="https://github.com/MiG-NJU/MiniSkydive/releases/latest"><img src="https://img.shields.io/badge/App-macOS%2014%2B%20(.dmg)-0ea5e9?style=flat-square&logo=apple&logoColor=white" alt="macOS App (.dmg)" /></a>
-    <a href="plugin/skydive-computer-use"><img src="https://img.shields.io/badge/Plugin-MCP%20Server-7c3aed?style=flat-square" alt="MCP Plugin" /></a>
-    <a href="plugin/skydive-computer-use/skills/skydive-computer-use/SKILL.md"><img src="https://img.shields.io/badge/Skill-SKILL.md-10b981?style=flat-square" alt="Universal Skill" /></a>
-    <a href="#open-api-configuration-url-model--token"><img src="https://img.shields.io/badge/API-OpenAI--Compatible-334155?style=flat-square" alt="OpenAI-Compatible API" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-475569?style=flat-square" alt="Apache-2.0 License" /></a>
-  </p>
+[简体中文](README.zh-CN.md) · Based on [MiG-NJU/MiniSkydive](https://github.com/MiG-NJU/MiniSkydive)
 
-  <p>
-    <strong>English</strong> &nbsp;|&nbsp; <a href="README.zh-CN.md">简体中文</a>
-  </p>
-</div>
+Enter tasks in the floating bar or submit text to the local service via `POST /v1/input/text`. Screen monitoring, planning, history and on-screen replies work without microphone access.
 
-<p align="center">
-  [<a href="https://miniskydive.github.io">🌐 Project Homepage</a>] &nbsp;|&nbsp; [<a href="https://youtu.be/8TUHeB0NAtU">📽️ Demo Video (English)</a>] &nbsp;|&nbsp; [<a href="https://youtu.be/d3icdHYXgNI">📽️ 演示视频（中文）</a>]
-</p>
-<p align="center">
-  <a href="https://youtu.be/8TUHeB0NAtU"><img src="assets/demo.gif" alt="MiniSkydive Live Demo" width="100%" /></a>
-</p>
+## Build from source
 
-<br />
+Configure an OpenAI-compatible vision model with image input using the app or `.env.local`. A remote model receives screenshots.
 
-<p align="center">
-  <img src="assets/framework.svg" alt="MiniSkydive Core Capabilities" width="100%" />
-</p>
-
-<br />
-
-## Method
-
-<p align="center">
-  <img src="assets/method.svg" alt="MiniSkydive Method Overview" width="100%" />
-</p>
-
-- **Real-Time Streaming (Act Before You Finish)**: Listens to your voice and watches screen changes continuously — starting actions before you finish speaking, reacting automatically when the screen updates, and stopping immediately whenever you interrupt.
-- **Fast Action &amp; Deep Planning**: Fast mode executes GUI actions and voice replies immediately without thinking delay; planning mode checks whether the task actually succeeded, recalls past screens, and runs shell tools while new frames keep recording in the background.
-- **Computer Memory**: *The boundary of memory is the boundary of your computer* — breaking app silos so anything accessible on your Mac (browsers, local files, docs, chats, terminals, and IDEs) can be remembered and recalled by time range.
-
-<br />
-
-## Open API Configuration (URL, Model &amp; Token)
-
-Bring **any OpenAI-compatible Vision LLM and ASR endpoint**. Configure your **API Base URL**, **Model**, and **API Token** in whichever way fits your workflow:
-
-| Method | How to Configure |
-| :--- | :--- |
-| **macOS App UI** | Click the menu bar icon → **API** quick panel (or **Settings → API &amp; Model**) → enter **API Base URL**, **Model**, and **API Token** → **Save &amp; Apply** |
-| **Local `.env.local`** | `cp .env.example .env.local` and set `SKYDIVE_API_BASE_URL`, `SKYDIVE_MODEL`, `SKYDIVE_API_TOKEN` *(git-ignored)* |
-| **Project [`config.toml`](config.toml)** | Edit `base_url`, `model`, and `api_key_env` under `[llm]` and `[asr]` |
-| **Runtime HTTP API** | Live-switch without restarting via `GET` / `POST http://127.0.0.1:8790/v1/config` |
-
-```bash
-# Example: live-update Vision LLM (and optional remote ASR) at runtime
-curl -X POST http://127.0.0.1:8790/v1/config \
-  -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://api.example.com/v1",
-    "model": "your-vision-model",
-    "token": "sk-your-vision-llm-api-key",
-    "asr": {
-      "mode": "local"
-    }
-  }'
-```
-
-> **Model Requirements:**
-> - **Vision Reasoning LLM**: Must support **vision / image input** (`image_url` via OpenAI-compatible `/v1/chat/completions`).
-> - **Speech Recognition (ASR)**: Ships with **built-in on-device streaming ASR (`SenseVoice-Small int8`)** enabled by default (~20 ms partial latency, zero ASR API key required, auto-cached on first run). You can also switch to **Remote API** anytime in the App UI with an **independent ASR API key** (e.g. `FunAudioLLM/SenseVoiceSmall` on [SiliconFlow](https://cloud.siliconflow.cn)).
-
-<br />
-
-## Quick Start
-
-**Option 1 · macOS `.dmg` Installer (Apple Silicon, macOS 14+)**
-
-Download [**`MiniSkydive-macOS-arm64.dmg`**](https://github.com/MiG-NJU/MiniSkydive/releases/latest/download/MiniSkydive-macOS-arm64.dmg) from [GitHub Releases](https://github.com/MiG-NJU/MiniSkydive/releases/latest), drag `MiniSkydive.app` into **Applications**, launch it, and enter your OpenAI-compatible **Vision LLM** URL, Model, and API Key in the menu bar UI (speech recognition runs locally out of the box via built-in `SenseVoice-Small int8`).
-
-**Option 2 · Build &amp; Run from Source**
 
 **Requirements:** macOS 14+ (Apple Silicon recommended), Xcode Command Line Tools (`xcode-select --install`), Python 3.11+ (or `uv`), and any OpenAI-compatible **vision-capable** LLM API.
 
 ```bash
-git clone https://github.com/MiG-NJU/MiniSkydive.git
+git clone https://github.com/liuzhenghang/MiniSkydive.git
 cd MiniSkydive
 
 # 1. Install dependencies & build the native macOS app
@@ -97,7 +25,7 @@ cp .env.example .env.local
 ./start_app.sh
 ```
 
-> On first launch, grant `MiniSkydive` **Microphone**, **Accessibility**, and **Screen Recording** permissions in *System Settings → Privacy &amp; Security*. (For ad-hoc signed `.dmg` builds, right-click → **Open** on first launch if macOS Gatekeeper prompts.)
+> On first launch, grant `MiniSkydive` **Accessibility**, and **Screen Recording** permissions in *System Settings → Privacy &amp; Security*. (For ad-hoc signed `.dmg` builds, right-click → **Open** on first launch if macOS Gatekeeper prompts.)
 
 <br />
 
@@ -106,14 +34,14 @@ cp .env.example .env.local
 | Shortcut | Action | Command | Purpose |
 | :--- | :--- | :--- | :--- |
 | `Esc` | Clear screen ink and exit Draw mode, or stop the current task | `./start_app.sh` | Launch agent &amp; menu bar app |
-| `Esc × 2` | Pause 7×24 listening | `./start_app.sh doctor` | Check endpoints &amp; permissions |
-| `⌃Space` | Mute / unmute mic | `./start_app.sh stop` | Stop app &amp; local runtime |
+| `Esc × 2` | Pause screen watch | `./start_app.sh doctor` | Check endpoints &amp; permissions |
+| `⌃Space` | Toggle screen watch | `./start_app.sh stop` | Stop app &amp; local runtime |
 | `⌥Space` | Toggle control panel | `.venv/bin/pytest -v` | Run test suite |
 | `⌥D` | Toggle drawing on screen | `./app/scripts/bundle.sh` | Rebuild the macOS app |
 
-Click the paintbrush on the floating bar (or press `⌥D`) to draw on screen with a Metal pen or marker, change colors, clear ink, or optionally route replies to the bottom caption bar. Explicit `caption` overlays always display in the bottom bar (Liquid Glass on macOS 26, blurred backdrop on macOS 14–15), while standard voice/reply cards keep the default floating bar UX.
+Click the paintbrush on the floating bar (or press `⌥D`) to draw on screen with a Metal pen or marker, change colors, clear ink, or optionally route replies to the bottom caption bar. Explicit `caption` overlays always display in the bottom bar (Liquid Glass on macOS 26, blurred backdrop on macOS 14–15), while standard reply cards keep the default floating bar UX.
 
-Try “Circle this button on screen” for a temporary overlay, or “Draw a circle in Freeform” to draw inside the app. Say “clear ink” to remove the overlay.
+Try “Circle this button on screen” for a temporary overlay, or “Draw a circle in Freeform” to draw inside the app. Type “clear ink” to remove the overlay.
 
 <br />
 

@@ -2,7 +2,7 @@
 
 Because the local Python brain already holds persistent macOS Accessibility permission
 (unaffected by ad-hoc `.app` rebuilds), this monitor guarantees pressing physical `Esc`
-always aborts a runaway task immediately (and double-Esc pauses 24/7 listening), while
+always aborts a runaway task immediately (and double-Esc pauses screen watch), while
 ignoring synthetic `press esc` events posted by `MacOSExecutor`.
 """
 from __future__ import annotations

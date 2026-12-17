@@ -1,4 +1,4 @@
-"""CLI entrypoint for skydive-agent (`serve` | `asr-serve` | `mic` | `smoke`)."""
+"""CLI entrypoint for skydive-agent (`serve` | `smoke`)."""
 from __future__ import annotations
 
 import argparse
@@ -10,9 +10,6 @@ from PIL import Image, ImageDraw
 
 from .agent.runtime import SkyDiveRuntime
 from .api.server import create_app
-from .audio.asr import MockASR
-from .audio.asr_server import ASRServerConfig, create_asr_app
-from .audio.mic import list_input_devices, run_voice_client
 from .config import load_config
 
 
@@ -41,26 +38,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--dialect", choices=["qwen4", "deepseek"])
     s.add_argument("--llm-base-url")
     s.add_argument("--model")
-    s.add_argument("--vad-backend", choices=["auto", "silero", "energy"])
-    s.add_argument("--asr-mode", choices=["local", "auto", "ws", "http", "mock"])
-    s.add_argument("--asr-endpoint")
     s.add_argument("--dry-run", action="store_true", help="Force dry-run executor")
     s.add_argument("--live", action="store_true", help="Force real macOS executor")
-
-    a = sub.add_parser("asr-serve", help="Start Qwen3-ASR-1.7B HTTP + WS streaming ASR server")
-    a.add_argument("--host", default="127.0.0.1")
-    a.add_argument("--port", type=int, default=8001)
-    a.add_argument("--backend", choices=["qwen3-asr", "faster-whisper", "funasr", "mock"], default="qwen3-asr")
-    a.add_argument("--model", default="Qwen/Qwen3-ASR-1.7B")
-    a.add_argument("--device", default="auto")
-    a.add_argument("--language", default="zh")
-
-    m = sub.add_parser("mic", help="Stream local microphone or WAV to Skydive-Agent WS")
-    m.add_argument("--url", default="ws://127.0.0.1:8790/v1/stream")
-    m.add_argument("--wav")
-    m.add_argument("--device")
-    m.add_argument("--fast", action="store_true")
-    m.add_argument("--list-devices", action="store_true")
 
     sm = sub.add_parser("smoke", help="Run a live end-to-end smoke test against the configured OpenAI-compatible Vision LLM server")
     sm.add_argument("--config", default="config.toml")
@@ -84,33 +63,11 @@ def main(argv: list[str] | None = None) -> None:
             cfg.llm.base_url = args.llm_base_url.rstrip("/")
         if args.model:
             cfg.llm.model = args.model
-        if args.vad_backend:
-            cfg.vad.backend = args.vad_backend
-        if args.asr_mode:
-            cfg.asr.mode = args.asr_mode
-        if args.asr_endpoint:
-            cfg.asr.endpoint = args.asr_endpoint
         if args.dry_run:
             cfg.agent.dry_run = True
         elif args.live:
             cfg.agent.dry_run = False
         uvicorn.run(create_app(cfg), host=cfg.server.host, port=cfg.server.port)
-        return
-
-    if args.cmd == "asr-serve":
-        app = create_asr_app(
-            ASRServerConfig(backend=args.backend, model=args.model, device=args.device, language=args.language)
-        )
-        uvicorn.run(app, host=args.host, port=args.port)
-        return
-
-    if args.cmd == "mic":
-        if args.list_devices:
-            for d in list_input_devices():
-                print(d)
-            return
-        dev = int(args.device) if args.device and args.device.isdigit() else args.device
-        asyncio.run(run_voice_client(args.url, wav_path=args.wav, device=dev, realtime=not args.fast))
         return
 
     if args.cmd == "smoke":
@@ -120,7 +77,7 @@ def main(argv: list[str] | None = None) -> None:
         cfg.agent.auto_capture_screen = False
 
         async def _smoke() -> None:
-            rt = SkyDiveRuntime(cfg, asr=MockASR())
+            rt = SkyDiveRuntime(cfg)
             rt.update_frame(_make_synthetic_screen("Initial"), 896, 560, label="initial")
             rt.on_event(lambda ev: print(f"[{ev.type}] {json.dumps(ev.data, ensure_ascii=False)}", flush=True))
             res = await rt.submit_text(args.text, wait=True)
